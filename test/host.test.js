@@ -8,7 +8,8 @@ import { assertPublicUrl, harvest, harvestText } from '../src/harvest.js'
 import { activeStyle, normalizeStyle, stylePrompts, styleToVoice } from '../src/style.js'
 import { articlePrompts, planPrompts } from '../src/ai.js'
 import { migrateState } from '../src/seed.js'
-import { requestRejection } from '../src/host.js'
+import { requestRejection, sendFile } from '../src/host.js'
+import { Writable } from 'node:stream'
 import { localIntent, parseWhen } from '../src/intents.js'
 import { computeInsights, exportSkill, proposeRules } from '../src/learn.js'
 import { applyOps } from '../src/ops.js'
@@ -1324,4 +1325,22 @@ test('英文词典：新加的界面文字都有译文', async () => {
   }
   assert.deepEqual(missing, [], '这些界面文字没有英文译文')
   assert.ok(Object.keys(EN).length > 150)
+})
+
+test('sendFile: 读文件中途出错不会让进程崩溃，响应被销毁', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'md-send-'))
+  try {
+    // 目录名带 .png：stat 成功，但 createReadStream 读取时抛 EISDIR。
+    const file = join(dir, 'broken.png')
+    await mkdir(file)
+    const headers = {}
+    const res = new Writable({ write(_c, _e, cb) { cb() } })
+    res.setHeader = (k, v) => { headers[k] = v }
+    const closed = new Promise((resolve) => res.once('close', resolve))
+    await sendFile({ headers: {}, method: 'GET' }, res, file)
+    await closed
+    assert.equal(res.destroyed, true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
