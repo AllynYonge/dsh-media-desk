@@ -29,11 +29,11 @@ function isPrivateAddress(address) {
 /** 粘贴的链接可能来自任何地方，不能让它访问本机或内网服务。 */
 export async function assertPublicUrl(raw) {
   const url = new URL(raw)
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(tr('只支持 http 和 https 链接'))
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw Object.assign(new Error(tr('只支持 http 和 https 链接')), { status: 400 })
   const host = url.hostname.replace(/^\[|\]$/g, '')
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) throw new Error(tr('不能抓取本机地址'))
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) throw Object.assign(new Error(tr('不能抓取本机地址')), { status: 400 })
   const records = isIP(host) ? [{ address: host }] : await lookup(host, { all: true })
-  if (records.some(record => isPrivateAddress(record.address))) throw new Error(tr('不能抓取内网地址'))
+  if (records.some(record => isPrivateAddress(record.address))) throw Object.assign(new Error(tr('不能抓取内网地址')), { status: 400 })
   return url
 }
 
@@ -78,14 +78,15 @@ async function fetchPublic(raw, fetchImpl) {
     }
     return { res, url }
   }
-  throw new Error(tr('跳转次数过多'))
+  throw Object.assign(new Error(tr('跳转次数过多')), { status: 400 })
 }
 
 async function readHtml(raw, fetchImpl) {
   const { res, url } = await fetchPublic(raw, fetchImpl)
-  if (!res.ok) throw new Error(tr('页面返回 {status}，可能需要登录或被平台拦截', { status: res.status }))
+  // 页面本身打不开是对方站的问题，说清楚，但别当成工作台坏了（不要去 500）
+  if (!res.ok) throw Object.assign(new Error(tr('页面返回 {status}，可能需要登录或被平台拦截', { status: res.status })), { status: 400 })
   const type = res.headers.get('content-type') || ''
-  if (!/html|xml/i.test(type)) throw new Error(tr('这不是网页（{type}）', { type: type || tr('未知类型') }))
+  if (!/html|xml/i.test(type)) throw Object.assign(new Error(tr('这不是网页（{type}）', { type: type || tr('未知类型') })), { status: 400 })
   const reader = res.body.getReader()
   const chunks = []
   let size = 0
