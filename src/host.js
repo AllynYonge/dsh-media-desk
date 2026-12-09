@@ -100,19 +100,49 @@ function outageNotice(ctx, wasDown, fallback) {
   return modelInfo(ctx) ? tr('模型暂时用不了，{fallback}。可以到设置里检查账号或密钥。', { fallback }) : tr('当前没有连接模型，{fallback}。', { fallback })
 }
 
+/** 助手消息里带的链接：最多读三条，读到的正文当素材，读不到就算了。 */
+const CHAT_LINK_LIMIT = 3
+const CHAT_LINK_CHARS = 8000
+
+function linksIn(message) {
+  const found = String(message).match(/https?:\/\/[^\s<>"'）)】]+/gi) ?? []
+  return [...new Set(found)].slice(0, CHAT_LINK_LIMIT)
+}
+
+/**
+ * 用户把链接丢给助手时，先把正文读回来。
+ * 没有这一步，模型只看得见一个网址，只能说「我读不到」。
+ * 几条链接并发读，慢的站点不会一条条拖时间。
+ * @param {string[]} links - 消息里的链接。
+ * @returns {Promise<{url: string, title: string|null, text: string, error?: string}[]>} 每条链接的读取结果。
+ */
+async function readLinks(links) {
+  return Promise.all(links.map(async (url) => {
+    try {
+      const page = await harvestText(url)
+      if (page.text.length < 40) return { url, title: page.title, text: '', error: tr('页面上没有可读的正文，可能需要登录') }
+      return { url, title: page.title, text: page.text.slice(0, CHAT_LINK_CHARS) }
+    } catch (err) {
+      return { url, title: null, text: '', error: err.message }
+    }
+  }))
+}
+
 async function chatTurn(ctx, store, desk, body) {
   const message = String(body.message || '').trim()
   if (!message) throw Object.assign(new Error(tr('消息为空')), { status: 400 })
   const focusId = typeof body.focusId === 'string' ? body.focusId : undefined
   const state = await store.read()
   const snapshot = JSON.parse(JSON.stringify(state))
+  const links = linksIn(message)
+  const pages = links.length ? await readLinks(links) : []
   let plan
   let engine = 'local'
   let notice = null
   const wasDown = modelStatus.ok === false
   try {
     const history = snapshot.chat.filter(row => (row.itemId ?? null) === (focusId ?? null))
-    const { system, user } = chatPrompts(snapshot, message, { focusId, history })
+    const { system, user } = chatPrompts(snapshot, message, { focusId, history, pages })
     const editing = snapshot.items.find(row => row.id === focusId)?.production?.status === 'done'
     const { text, model } = await callModel(ctx, { system, user, maxTokens: editing ? 8000 : 2000, light: true, signal: AbortSignal.timeout(editing ? 240_000 : 90_000) })
     engine = model
@@ -242,8 +272,20 @@ async function importAccountRoute(ctx, store, desk, body) {
 async function addFromUrl(ctx, store, body) {
   const url = String(body.url || '').trim()
   const info = await harvest(url)
+  // 顺手把正文也抓下来：只存一句简介的话，之后成稿和助手都拿不到文章内容
+  let article = ''
+  try {
+    const { text } = await harvestText(url)
+    if (text.length >= 80) article = text
+  } catch {
+    // 抓不到正文不影响收藏，标题和简介已经够了
+  }
+  const note = String(body.note || '').trim()
+  const summary = note || info.description || ''
   const op = {
-    op: 'add_item', kind: 'web', title: body.title || info.title || url, body: body.note || info.description || '', url: info.url, source: info.siteName, tags: Array.isArray(body.tags) ? body.tags : [],
+    op: 'add_item', kind: 'web', title: body.title || info.title || url,
+    body: article ? [summary, article].filter(Boolean).join('\n\n') : summary,
+    url: info.url, source: info.siteName, tags: Array.isArray(body.tags) ? body.tags : [],
     media: info.image ? { src: info.image } : null,
   }
   return store.mutate(tr('收藏《{title}》', { title: op.title.slice(0, 12) }), (draft) => {

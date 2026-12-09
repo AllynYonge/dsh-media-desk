@@ -564,6 +564,19 @@ test('chatPrompts 只有成稿完成时才把成稿交给模型', () => {
   assert.doesNotMatch(chatPrompts(state, 'x', { focusId: item.id }).user, /<production>/)
 })
 
+test('chatPrompts 把读到的网页正文交给模型，并说明链接已读', () => {
+  const state = seed()
+  const plain = chatPrompts(state, '你好', {})
+  assert.doesNotMatch(plain.user, /<pages>/)
+  assert.doesNotMatch(plain.system, /没有联网/)
+  const pages = [{ url: 'https://example.com/a', title: '一篇文章', text: '这段是正文。' }]
+  const prompts = chatPrompts(state, '看看这个 https://example.com/a', { pages })
+  assert.match(prompts.user, /<pages>.*这段是正文/)
+  assert.match(prompts.system, /不要说「读不到」/)
+  const failed = chatPrompts(state, '看看这个', { pages: [{ url: 'https://example.com/b', title: null, text: '', error: '页面返回 403' }] })
+  assert.match(failed.user, /页面返回 403/)
+})
+
 test('saveProduction 写出文章、脚本和素材，标题里的路径字符被清掉', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'media-desk-save-'))
   try {
@@ -680,6 +693,28 @@ test('harvestText 抽出正文，去掉脚本和导航', async () => {
   assert.match(text, /第二段&正文/)
   assert.doesNotMatch(text, /导航|var a/)
   await assert.rejects(harvestText('http://127.0.0.1/x'), /本机|内网/)
+})
+
+test('harvestText 优先取主内容容器，丢掉页面其余部分', async () => {
+  const body = '正文第一句，讲的是穿戴式香水这件小事。'.repeat(14)
+  const page = `<html><head><title>文章</title></head><body>
+    <div class="sidebar">侧边栏里的推荐位，不该进正文。</div>
+    <div class="rich_media_content" id="js_content"><p>${body}</p><p>结尾一句。</p></div>
+    <div class="footer">页脚里的版权和关注引导，不该进正文。</div>
+  </body></html>`
+  const { text } = await harvestText('https://93.184.216.34/a', async () => new Response(page, { headers: { 'content-type': 'text/html' } }))
+  assert.match(text, /正文第一句/)
+  assert.match(text, /结尾一句/)
+  assert.doesNotMatch(text, /侧边栏|页脚/)
+})
+
+test('harvestText 页面被截断、脚本没有结尾标签时也不漏出代码', async () => {
+  const body = '这是一段正文内容，讲得足够长，能留下来。'.repeat(5)
+  // 模拟截断：<script> 开了没有 </script>，真实平台的大页面就是这样
+  const page = `<html><body><div id="js_content"><p>${body}</p></div><script type="text/javascript">if (!window.console) window.console = { log: function() {} }; var el = document.getElementById('x');`
+  const { text } = await harvestText('https://93.184.216.34/a', async () => new Response(page, { headers: { 'content-type': 'text/html' } }))
+  assert.match(text, /这是一段正文内容/)
+  assert.doesNotMatch(text, /window\.console|getElementById|function/)
 })
 
 test('applyRevision 能改封面大字', () => {
