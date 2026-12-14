@@ -207,8 +207,8 @@ export class ArticleWorkflow {
       item.articleWorkflow = workspace
       state.items[index] = item
       state.chat = [...state.chat || [],
-        { id: randomUUID(), at: candidate.at, role: 'user', text: candidate.instruction, itemId: id, ...(candidate.mentions.length ? { mentions: candidate.mentions } : {}) },
-        { id: randomUUID(), at: candidate.at, role: 'assistant', text: tr(stale ? '基于旧版正文的建议已保存，现稿保持不变。' : '修改建议已就绪，尚未替换正文。'), engine: engine || 'model', itemId: id },
+        { id: randomUUID(), at: candidate.at, accountId: item.accountId ?? null, role: 'user', text: candidate.instruction, itemId: id, ...(candidate.mentions.length ? { mentions: candidate.mentions } : {}) },
+        { id: randomUUID(), at: candidate.at, accountId: item.accountId ?? null, role: 'assistant', text: tr(stale ? '基于旧版正文的建议已保存，现稿保持不变。' : '修改建议已就绪，尚未替换正文。'), engine: engine || 'model', itemId: id },
       ].slice(-300)
       return { state, workflow: clone(workspace), candidate: clone(candidate), ...(stale ? { stale: true } : {}) }
     }, { undoable: false })

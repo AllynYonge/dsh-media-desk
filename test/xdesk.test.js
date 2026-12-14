@@ -10,6 +10,7 @@ test('X 候选须审核，链接只指向 X，并保留正文、回复目标与�
   assert.deepEqual(result.errors, [])
   const row = state.items[0]
   assert.equal(row.creationFormat, 'article')
+  assert.equal(row.drafts.article.text, row.body)
   assert.equal(composeLink(row), null)
   applyOps(state, [{ op:'set_status', id:row.id, status:'ready' }], { accountId:'x' })
   const link = new URL(composeLink(row))

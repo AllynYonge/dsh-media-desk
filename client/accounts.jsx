@@ -114,6 +114,7 @@ export function AccountForm({ account, onClose, styles }) {
         ...(account ? { id: account.id } : {}),
         ...Object.fromEntries(['platform', 'handle', 'group', 'url', 'positioning', 'audience', 'note'].map(key => [key, values[key]])),
         defaultStyleId: values.defaultStyleId || null,
+        ...(values.draftFormat !== undefined ? { draftFormat: values.draftFormat || null } : {}),
         ...(writeAvatar ? { avatar } : {}),
       }
       const result = await dispatchOps([op], { accountId: undefined, label: t('保存账号') })
@@ -153,6 +154,13 @@ export function AccountForm({ account, onClose, styles }) {
           </select>
         </label>
         {field('handle', '账号名称')}
+        <label className="md-field"><span>{t('默认体裁')}</span>
+          <select disabled={busy} value={values.draftFormat || ''} onChange={event => set('draftFormat', event.target.value)}>
+            <option value="">{t('跟随工作台')}</option>
+            <option value="article">{t('文章')}</option>
+            <option value="script">{t('脚本')}</option>
+          </select>
+        </label>
         {field('group', '分组')}
         {field('url', '主页链接')}
         {field('positioning', '账号定位', true)}

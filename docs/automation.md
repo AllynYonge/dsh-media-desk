@@ -1,6 +1,8 @@
 # Local Media Desk automation
 
-This document describes source version `2.7.0-accounts.4`. An existing installation is unchanged until this source build is explicitly installed. It includes a CLI, official MCP stdio server and an explicitly started authenticated HTTP adapter for the **installed desktop workbench**, sharing 18 tools. Start DeepSeek Harness and open Media Desk first. The adapter uses the Host's existing Store, Settings and Producer; it never starts another Harness or borrows browser cookies. Ordinary authoring uses `assist` with the workbench selected/subscription model; structured operations remain direct, and importing local media or a finished external draft requires no model call.
+Media Desk 2.9.0 includes a CLI, MCP stdio server and optional authenticated HTTP adapter sharing 18 tools. On macOS or Linux, choose **Settings → Local tools → Read only** or **Read and write**, save, fully quit and restart Harness, then open Media Desk. Access is off by default. Programs running as your OS user can access all accounts when enabled. Write mode allows edits, scheduling and paid model calls. Importing a finished draft or local media requires no model call.
+
+With a standard installation, run `~/.dsh/profiles/desktop/node_modules/.bin/media-desk doctor` or `~/.dsh/profiles/web/node_modules/.bin/media-desk --profile web doctor`. Use the same DSH_HOME as Harness if you customized it. The examples below assume the executable is on PATH.
 
 ## Run
 
@@ -26,7 +28,7 @@ Default stdout is one compact JSON envelope. Diagnostics use stderr. Exit codes:
 
 ## Account scope
 
-Version `2.7.0-accounts.4` includes editorial profiles for many accounts, including multiple accounts on the same platform and manual Kuaishou accounts. These profiles do not log into or publish to social platforms. Manual CRUD, archive/restore, default-style/format selection, assignment and local-media/external-draft import require no model or Monid call. Kuaishou supports manual entry, CSV imports and structured API metrics. Monid's supported platforms remain unchanged; automatic Kuaishou fetching is unavailable.
+Version `2.9.0` includes editorial profiles for many accounts, including multiple accounts on the same platform and manual Kuaishou accounts. These profiles do not log into or publish to social platforms. Manual CRUD, archive/restore, default-style/format selection, assignment and local-media/external-draft import require no model or Monid call. Kuaishou supports manual entry, CSV imports and structured API metrics. Monid's supported platforms remain unchanged; automatic Kuaishou fetching is unavailable.
 
 Discover IDs with `accounts list` / `accounts get ID`. Names and platforms are not unique IDs. The desktop opens at the account list, with search, platform/group filters, archive/restore, 50-row pagination and CSV add (at most 100 rows, with failed rows retained). Choose one account, All accounts or Unassigned to enter Content, then use the nested Inspiration / Content / Schedule / Insights / Account / Styles tabs. The Account tab edits only the selected profile; virtual scopes explain that they have no profile. The Account list breadcrumb returns to the main menu and clears transient selections. The hub has no child tabs or assistant. All existing unattributed content remains Unassigned; migration never guesses ownership from a platform. Deleting a profile detaches content, metrics, rules and chat without deleting content; use archive for routine retirement.
 

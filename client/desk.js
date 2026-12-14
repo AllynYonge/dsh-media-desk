@@ -566,6 +566,8 @@ export function fetchInsights(platform, accountId = snapshot.accountId) {
 }
 
 export function fetchMentions({ signal } = {}) {
-  return request('mentions' + (snapshot.accountId === undefined ? '' : '?accountId=' + encodeURIComponent(JSON.stringify(snapshot.accountId))), undefined, { signal })
+  const focus = snapshot.state?.items.find(row => row.id === snapshot.focusId)
+  const scope = snapshot.accountId === undefined && focus ? focus.accountId ?? null : snapshot.accountId
+  return request('mentions' + (scope === undefined ? '' : '?accountId=' + encodeURIComponent(JSON.stringify(scope))), undefined, { signal })
 }
 

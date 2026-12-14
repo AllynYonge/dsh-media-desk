@@ -1,4 +1,6 @@
 import { allAccountCounts, accountCounts, normalizedAccountId, requireAccount, requireMembership, resolveChatScope, scopeState, scopedActions } from '../accounts.js'
+import { syncOriginal } from '../produce.js'
+import { markArticleDraftChanged, selectCreationFormat } from '../workflow.js'
 import Ajv from 'ajv'
 import { draftFormat } from '../style.js'
 import { catalog, PLUGIN_VERSION, PROTOCOL_VERSION } from './catalog.js'
@@ -159,15 +161,18 @@ export function createAutomationService({ store, settings, producer, assist, mod
           if (!item) throw Object.assign(new Error('Item not found.'), { code: 'NOT_FOUND' })
           assertVersionIdle(item, id => producer.isRunning(id) || producer.anyAssetActive(id))
           backupMeaningful(item, 'before_write_draft')
+          if (input.format && item.creationFormat && input.format !== item.creationFormat) selectCreationFormat(item, input.format)
           const previous = item.production ?? {}
-          const p = { ...previous, status: 'done', stage: 'done', format: input.format ?? previous.format ?? draftFormat(scopeState(state, normalizedAccountId(item)).draftFormat), title: input.title ?? previous.title ?? item.title, article: input.article ?? previous.article ?? '', coverText: input.coverText ?? previous.coverText ?? input.title ?? item.title, finishedAt: new Date().toISOString(), images: previous.images ?? [], cover: previous.cover ?? null, shots: previous.shots ?? [] }
+          const p = { ...previous, status: 'done', stage: 'done', format: input.format ?? item.creationFormat ?? previous.format ?? draftFormat(scopeState(state, normalizedAccountId(item)).draftFormat), title: input.title ?? previous.title ?? item.title, article: input.article ?? previous.article ?? '', coverText: input.coverText ?? previous.coverText ?? input.title ?? item.title, finishedAt: new Date().toISOString(), images: previous.images ?? [], cover: previous.cover ?? null, shots: previous.shots ?? [] }
           for (const key of ['characters', 'facts', 'outline']) if (input[key] !== undefined) p[key] = input[key]
           if (input.shots) p.shots = input.shots.map((shot, index) => ({ ...previous.shots?.[index], ...shot, no: index + 1 }))
           delete p.error
           for (const key of ['savedPath', 'savedAt', 'savedAccountId']) delete p[key]
           p.generationId = randomUUID()
           item.contentRevision = randomUUID()
+          for (const [target, src] of Object.entries(item.originals ?? {})) syncOriginal(p, target, src)
           item.production = p
+          if (p.format === 'article' && item.articleWorkflow) markArticleDraftChanged(item)
           if (input.title !== undefined) item.title = input.title
           if (item.status !== 'published') item.status = item.scheduledAt ? 'ready' : 'draft'
         })

@@ -289,7 +289,7 @@ export async function chatTurn(ctx, store, desk, body) {
     // 已经做好的成稿不会因为一句话被整篇重做，要重做请点「重新成稿」
     const actions = scopedActions(draft,plan.actions,accountId)
       .filter(a => a && ['produce', 'open', 'nav'].includes(a.type))
-      .map(a => a.type === 'produce' && creationFormat(draft.items.find(row => row.id === a.id), draft.draftFormat) === 'article' ? { type: 'open', id: a.id, workflow: 'article' } : a)
+      .map(a => a.type === 'produce' && creationFormat(draft.items.find(row => row.id === a.id), snapshot.draftFormat) === 'article' ? { type: 'open', id: a.id, workflow: 'article' } : a)
       .filter(a => !(a.type === 'produce' && (done && a.id === focusId || draft.items.find(row => row.id === a.id)?.production?.status === 'done')))
       .map(a => a.type === 'produce' && mentions.length ? { ...a, mentions: mentions.filter(row => !row.id.startsWith('cmd:')) } : a)
     // A global @ + article command opens the document instead of producing it.
@@ -562,14 +562,16 @@ async function route(ctx, store, desk, req, res) {
       return json(res, 200, { state })
     }
     case 'produce': {
-      const item = (await store.read()).items.find(row => row.id === body.id)
+      const state = await store.read()
+      const item = state.items.find(row => row.id === body.id)
       if (!item) return json(res, 404, { error: tr('找不到这条灵感') })
-      if (creationFormat(item, scopeState(await store.read(), item.accountId ?? null).draftFormat) === 'article') {
-        return json(res, 200, { started: false, workflow: 'article', state: await store.read() })
+      requireMembership(state, String(body.id), body.accountId)
+      const scoped = scopeState(state, item.accountId ?? null)
+      if (creationFormat(item, scoped.draftFormat) === 'article') {
+        return json(res, 200, { started: false, workflow: 'article', state })
       }
-      requireMembership(await store.read(), String(body.id), body.accountId)
       const mentions = normalizeMentions(body.mentions).filter(row => !row.id.startsWith('cmd:'))
-      const context = await resolveMentions(await store.read(), mentions, dshHome())
+      const context = await resolveMentions(scoped, mentions, dshHome())
       const started = await desk.producer.start(String(body.id), { accountId: body.accountId, withImages: body.withImages, context, mentions })
       return json(res, 200, { started, state: await store.read() })
     }
@@ -586,7 +588,7 @@ async function route(ctx, store, desk, req, res) {
       if (desk.producer.isRunning(id) || desk.producer.anyAssetActive(id)) {
         return json(res, 409, { error: tr('这条内容正在生成图片，请完成后再修改正文') })
       }
-      const lastUser = state.chat.findLast(row => row.role === 'user' && row.itemId === id)
+      const lastUser = state.chat.findLast(row => row.role === 'user' && row.itemId === id && normalizedAccountId(row) === normalizedAccountId(item))
       const selected = normalizeMentions(body.mentions).filter(row => !row.id.startsWith('cmd:'))
       const mentions = selected.length ? selected : normalizeMentions(lastUser?.mentions ?? item.production?.mentions ?? item.articleReferences).filter(row => !row.id.startsWith('cmd:'))
       const context = await resolveMentions(scopeState(state, item.accountId ?? null), mentions, dshHome())
@@ -718,10 +720,12 @@ export default {
     // The local bridge shares these exact objects with the authenticated UI routes.
     // Its startup/disposal cannot take down the normal workbench.
     ctx.effect(() => {
-      if (process.env.MEDIA_DESK_AUTOMATION !== '1' || process.platform === 'win32') return () => {}
+      if (!['darwin', 'linux'].includes(process.platform)) return () => {}
       const home = dshHome(); const profile = hostProfile()
-      const started = Promise.resolve().then(() => {
-        const service = createAutomationService({ store, settings, producer, profile, assist: body => chatTurn(ctx, store, desk, body), models: async () => {
+      const started = initialized.then(async () => {
+        const mode = (await settings.read()).automation ?? 'off'
+        if (!['read', 'write'].includes(mode)) return null
+        const service = createAutomationService({ store, settings, producer, profile, readOnly: mode === 'read', assist: body => chatTurn(ctx, store, desk, body), models: async () => {
           const llm = ctx.get('llm')
           const providers = llm ? (await llm.listProviders()).slice(0, 20) : []
           const settled = await Promise.allSettled(providers.map(async p => ({

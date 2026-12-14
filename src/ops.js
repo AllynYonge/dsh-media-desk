@@ -154,6 +154,9 @@ const handlers = {
     const account = requireAccount(state,item.accountId)
     if (account && item.platform === undefined) item.platform = account.platform
     if (account && item.platform !== account.platform) throw accountError('Item platform does not match account.')
+    if (item.platform === 'X' && item.creationFormat === 'article' && item.body) {
+      item.drafts.article = { text: item.body, by: 'user', at: now }
+    }
     if (!item.title && !item.body && !item.media) throw new Error(tr('灵感内容为空'))
     // 只贴了图或视频也要有个名字，卡片和回执才有东西可显示
     if (!item.title) item.title = short(item.body, 28) || (item.media ? tr(item.kind === 'video' ? '{date}的视频' : '{date}的图片', { date: fmtShort(now) }) : '')

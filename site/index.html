@@ -185,7 +185,7 @@ footer p{margin:4px 0}
         </div>
       </div>
       <div class="cmd big">
-        <code><span class="p">$ </span><span data-cmd="git">dsh plugin --profile desktop add "git+https://github.com/woniuniuniu/dsh-media-desk.git#77aa011b69afcc7de244c5ae554153032a88a043"</span></code>
+        <code><span class="p">$ </span><span data-cmd="git">dsh plugin --profile desktop add "git+https://github.com/woniuniuniu/dsh-media-desk.git#b7eeb07576982e708cad8bfc4c6d5bc9c4160a03"</span></code>
         <button class="copy" type="button">复制</button>
       </div>
       <p class="under">不想用终端的话，下面还有<a href="#install">另外两种安装方法</a>。</p>
@@ -203,7 +203,7 @@ footer p{margin:4px 0}
 
 <section id="install">
   <h2>怎么安装</h2>
-  <p class="sub">升级 DeepSeek Harness 后提示「未授权」？安装工作台 2.8.0 并完全退出再重启。</p>
+  <p class="sub">升级 DeepSeek Harness 后提示「未授权」？安装工作台 2.9.0 并完全退出再重启。</p>
 
   <div class="ways">
 
@@ -217,7 +217,7 @@ footer p{margin:4px 0}
         <ol class="steps">
           <li><span data-when="desktop">先把 DeepSeek Harness 完全退出（按 ⌘Q）。</span><span data-when="web" hidden>打开终端。</span></li>
           <li>在终端里粘贴这一行，回车：
-            <div class="cmd"><code><span class="p">$ </span><span data-cmd="git">dsh plugin --profile desktop add "git+https://github.com/woniuniuniu/dsh-media-desk.git#77aa011b69afcc7de244c5ae554153032a88a043"</span></code><button class="copy" type="button">复制</button></div>
+            <div class="cmd"><code><span class="p">$ </span><span data-cmd="git">dsh plugin --profile desktop add "git+https://github.com/woniuniuniu/dsh-media-desk.git#b7eeb07576982e708cad8bfc4c6d5bc9c4160a03"</span></code><button class="copy" type="button">复制</button></div>
           </li>
           <li><span data-when="desktop">重新打开 DeepSeek Harness，侧栏里就有「自媒体工作台」了。</span><span data-when="web" hidden>重新启动 <code class="in">dsh web</code>，侧栏里就有「自媒体工作台」了。</span></li>
         </ol>
@@ -258,7 +258,7 @@ footer p{margin:4px 0}
             <a class="btn" href="https://github.com/woniuniuniu/dsh-media-desk/releases/latest">去下载安装包 →</a>
           </li>
           <li>在终端里进到那个文件夹，粘贴这一行，回车<span data-when="desktop">（桌面版同样要先 ⌘Q 退出）</span>：
-            <div class="cmd"><code><span class="p">$ </span><span data-cmd="file">dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.8.0.tgz"</span></code><button class="copy" type="button">复制</button></div>
+            <div class="cmd"><code><span class="p">$ </span><span data-cmd="file">dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.9.0.tgz"</span></code><button class="copy" type="button">复制</button></div>
           </li>
           <li><span data-when="desktop">重新打开 DeepSeek Harness。</span><span data-when="web" hidden>重新启动 <code class="in">dsh web</code>。</span></li>
         </ol>
@@ -332,10 +332,10 @@ footer p{margin:4px 0}
 
 <script>
 (function(){
-  var profile='desktop', version='2.8.0';
+  var profile='desktop', version='2.9.0';
   function render(){
     document.querySelectorAll('[data-cmd="git"]').forEach(function(el){
-      el.textContent='dsh plugin --profile '+profile+' add "git+https://github.com/woniuniuniu/dsh-media-desk.git#77aa011b69afcc7de244c5ae554153032a88a043"';
+      el.textContent='dsh plugin --profile '+profile+' add "git+https://github.com/woniuniuniu/dsh-media-desk.git#b7eeb07576982e708cad8bfc4c6d5bc9c4160a03"';
     });
     document.querySelectorAll('[data-cmd="file"]').forEach(function(el){
       el.textContent='dsh plugin --profile '+profile+' add "file:$PWD/dsh-media-desk-'+version+'.tgz"';

@@ -1,4 +1,6 @@
 export const ACCOUNTS = {
+  '默认体裁': 'Default format',
+  '跟随工作台': 'Use workspace default',
   '旧版按日合计（仅供核对）': 'Legacy daily total (for reference)',
 '头像预览':'Avatar preview',
 '上传头像':'Upload avatar',

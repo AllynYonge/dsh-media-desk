@@ -29,13 +29,22 @@
 
 ## What it is
 
-Media Desk is a page in the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar. It opens on a wall of your ideas, one line each. Open one, click **Draft it**, and you get a spoken script, a title, a video cover, images and a six-frame storyboard. Ask for changes in the chat on the left and the draft updates on the right. Then drag the finished piece onto the calendar, publish it, and come back for the numbers.
+Media Desk is a page in the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar. Choose a profile or All accounts to see the idea wall. Open one, click **Draft it**, and you get a spoken script, a title, a video cover, images and a six-frame storyboard. Ask for changes in the chat on the left and the draft updates on the right. Then drag the finished piece onto the calendar, publish it, and come back for the numbers.
 
-There are five pages: **Ideas · Content · Schedule · Insights · Styles**. The interface is available in English and Chinese. By default it follows the DeepSeek Harness language, and you can lock it to either one in the plugin settings. When the interface is in English, scripts, titles and storyboards are written in English. The web version also works in a phone browser.
+The workspace includes **Ideas · Content · Schedule · Insights · Accounts · Styles · X**. The interface is available in English and Chinese. By default it follows the DeepSeek Harness language, and you can lock it to either one in the plugin settings. When the interface is in English, scripts, titles and storyboards are written in English. The web version also works in a phone browser.
 
 In the assistant, type `@` to reference content, drafts, styles, rules, accounts or performance data. Type `/` to choose a command such as Produce, Schedule or Review, or use a local Skill from `$DSH_HOME/skills` as written instructions. Use the arrow keys to select, Enter/Tab to confirm and Escape to dismiss. Choose up to eight references; a command can be sent on its own. References remain visible on messages and carry into follow-ups in the same conversation until you clear it. When chat starts a draft, its planning and writing steps receive the references too. Uploaded files provide metadata only, without image/video analysis; selecting a Skill does not grant extra tool permissions.
 
-It works with TikTok, Instagram, YouTube and X as well as Chinese platforms (RedNote, Douyin, Bilibili, WeChat).
+It works with TikTok, Instagram, YouTube and X as well as Chinese platforms (RedNote, Douyin, Kuaishou, Bilibili, WeChat).
+
+## Getting started with 2.9.0
+
+- Create separate profiles for each account, even on the same platform. Set a default style and format per account. Find older, unassigned work under **Unassigned**. Make platform copies to edit and schedule separately.
+- Save a named version before editing. Restoring an earlier version backs up the current draft. Each export uses a fresh folder.
+- Review X posts and replies, then open X to confirm publication yourself. Mark the post as published when done.
+- In **Insights → Creator analytics**, choose a non-sample account. Import CSV, TSV or JSON (2 MB and 1,000 records per batch). Use headers such as `id,title,views,likes,saves` and keep long IDs as strings. Matching uses account and post ID.
+- For hourly updates while the host runs, connect an authorized HTTPS GET feed with an optional read-only Bearer token. Example response `[{"id":"123","title":"Post","views":120,"likes":8}]`. Disconnect to remove the locally stored token.
+- On macOS and Linux, enable **Local tools** in Settings and restart Harness. Access is off by default. Local tools running as your OS user can read all accounts. Write mode also allows changes and paid model calls. See [CLI and MCP](docs/automation.md).
 
 <br>
 
@@ -152,7 +161,7 @@ It works with TikTok, Instagram, YouTube and X as well as Chinese platforms (Red
 <a id="get-started"></a>
 ## Get started
 
-**2.8.0** was tested with Harness 0.3.0-rc.2 on macOS and web. For “Unauthorized” after a Harness upgrade, update Media Desk to 2.8.0 and restart Harness.
+**2.9.0** was tested with Harness 0.3.0-rc.2 on macOS and web. For “Unauthorized” after a Harness upgrade, update Media Desk to 2.9.0 and restart Harness.
 
 - Select **DeepSeek V4.1 Flash · 1214** through DeepSeek Account or the official API provider. The [December 14 update](https://api-docs.deepseek.com/updates/) uses the existing `deepseek-flash` ID. Existing selections stay in place.
 - Add one sub-idea per line. Pick multiple platforms at once and optionally generate a draft for each. Each draft uses model credits and has its own schedule and export. Publishing is manual.
@@ -175,16 +184,16 @@ If github.com is hard to reach from your network, use this CDN mirror instead �
 https://cdn.jsdelivr.net/gh/woniuniuniu/dsh-media-desk@main/index.json
 ```
 
-Select **Media Desk 2.8.0** in the list. This release is distributed via GitHub. Using only the npm package name may install an older version.
+Select **Media Desk 2.9.0** in the list. This release is distributed via GitHub. Using only the npm package name may install an older version.
 
-Alternatively, [download 2.8.0](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.8.0/dsh-media-desk-2.8.0.tgz). Quit Harness and run one command in the download directory. Dependency installation requires internet access.
+Alternatively, [download 2.9.0](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.9.0/dsh-media-desk-2.9.0.tgz). Quit Harness and run one command in the download directory. Dependency installation requires internet access.
 
 ```bash
-dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.8.0.tgz"
+dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.9.0.tgz"
 ```
 
 ```bash
-dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.8.0.tgz"
+dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.9.0.tgz"
 ```
 
 **2. Update.** Refresh the index and update in Plugins or install the new archive. Restart and check the version in Settings. The update check reads the project index and falls back to npm.
@@ -306,14 +315,14 @@ To the people who tried it carefully, tracked problems down and sent fixes:
 - [isxiaokunos](https://github.com/isxiaokunos), for pinning down why image gateways that return relative URLs always failed, were misreported and needlessly retried, with a patch and real measurements ([#3](https://github.com/woniuniuniu/dsh-media-desk/issues/3))
 - [townmi (Harry Tang)](https://github.com/townmi), for finding that opencode-go needs a session header and that the panel misreported the failure as "offline" ([#4](https://github.com/woniuniuniu/dsh-media-desk/issues/4))
 - [zach22-1999](https://github.com/zach22-1999), for fixing the crash when importing X posts whose media field isn't a list ([#6](https://github.com/woniuniuniu/dsh-media-desk/pull/6))
-- [chenxupeng1990-eng](https://github.com/chenxupeng1990-eng), for letting the assistant use any connected model instead of only the DSH default ([#5](https://github.com/woniuniuniu/dsh-media-desk/pull/5))
+- [chenxupeng1990-eng](https://github.com/chenxupeng1990-eng), for letting the assistant use any connected model and proposing creator analytics sync ([#5](https://github.com/woniuniuniu/dsh-media-desk/pull/5))
 - [dsh-agent-sixtyseven](https://github.com/dsh-agent-sixtyseven), for tracking down why account import on Windows kept saying "Monid isn’t installed yet" and fixing both how the command is found and how it's run ([#7](https://github.com/woniuniuniu/dsh-media-desk/issues/7), [#8](https://github.com/woniuniuniu/dsh-media-desk/pull/8))
 - [smallflycar](https://github.com/smallflycar), for letting the desk draw images with a GPT subscription, no separate image API needed ([#9](https://github.com/woniuniuniu/dsh-media-desk/pull/9))
 - [cofftea114](https://github.com/cofftea114), for pointing out that the desk has no entry once another plugin takes over the left sidebar, and for showing how to mount it as a dsh-better-sidebar tab ([#10](https://github.com/woniuniuniu/dsh-media-desk/issues/10))
 - [Feahter](https://github.com/Feahter), for the plugin market index that makes the desk a one-click install from Discover, validation and tests included ([#11](https://github.com/woniuniuniu/dsh-media-desk/pull/11)), and for the built-in version check that flags new releases in the top bar and shows the current version in Settings ([#19](https://github.com/woniuniuniu/dsh-media-desk/pull/19))
 - [TerryWang9112 (Terry)](https://github.com/TerryWang9112), for adding Alibaba Cloud Bailian and Wan image generation, and for letting each draft skip images ([#12](https://github.com/woniuniuniu/dsh-media-desk/pull/12))
 - [ytzhangFTD](https://github.com/ytzhangFTD), for noticing that an idea's notes disappear inside the studio and pinpointing the missing render path ([#13](https://github.com/woniuniuniu/dsh-media-desk/issues/13))
-- [giuliano1101](https://github.com/giuliano1101), for finding that stats for the same post could be counted twice ([#15](https://github.com/woniuniuniu/dsh-media-desk/issues/15)) and that saving again overwrote hand edits in the export folder ([#16](https://github.com/woniuniuniu/dsh-media-desk/issues/16)), and for building a full take on multiple accounts, a CLI and MCP server, and version history that we're learning from ([#14](https://github.com/woniuniuniu/dsh-media-desk/pull/14))
+- [giuliano1101](https://github.com/giuliano1101), for finding that stats for the same post could be counted twice ([#15](https://github.com/woniuniuniu/dsh-media-desk/issues/15)) and that saving again overwrote hand edits in the export folder ([#16](https://github.com/woniuniuniu/dsh-media-desk/issues/16)), and for contributing multi-account support, Kuaishou, CLI and MCP access, version history and analytics ([#14](https://github.com/woniuniuniu/dsh-media-desk/pull/14))
 - [wmaly13](https://github.com/wmaly13), for spotting the off-centre Script / Article labels in the format switch and suggesting sub-ideas under an idea ([#18](https://github.com/woniuniuniu/dsh-media-desk/issues/18))
 
 ### Community contributions and feedback
@@ -323,9 +332,9 @@ To the people who tried it carefully, tracked problems down and sent fixes:
 - [ofri-peretz](https://github.com/ofri-peretz)  Handled media read errors that could crash the host. [#35](https://github.com/woniuniuniu/dsh-media-desk/pull/35)
 - [sealamla](https://github.com/sealamla), [elon1122](https://github.com/elon1122)  Improved article extraction, duplicate job handling and recovery after failed writes, with examples from news sites. [#36](https://github.com/woniuniuniu/dsh-media-desk/pull/36)
 - [YZhuAndrew](https://github.com/YZhuAndrew), [JakeLi168](https://github.com/JakeLi168)  Traced both timeouts for local image generation and the backgrounds affected by transparent themes. [#23](https://github.com/woniuniuniu/dsh-media-desk/issues/23) · [#24](https://github.com/woniuniuniu/dsh-media-desk/issues/24)
-- [cityrenew](https://github.com/cityrenew), [bescriptkiddie](https://github.com/bescriptkiddie)  Suggested platform-specific drafts and prototyped references, slash commands and selection editing. [#28](https://github.com/woniuniuniu/dsh-media-desk/issues/28) · [#20](https://github.com/woniuniuniu/dsh-media-desk/pull/20) · [#21](https://github.com/woniuniuniu/dsh-media-desk/pull/21)
+- [cityrenew](https://github.com/cityrenew), [bescriptkiddie](https://github.com/bescriptkiddie)  Suggested platform-specific drafts and contributed references, slash commands and selection editing. [#28](https://github.com/woniuniuniu/dsh-media-desk/issues/28) · [#20](https://github.com/woniuniuniu/dsh-media-desk/pull/20) · [#21](https://github.com/woniuniuniu/dsh-media-desk/pull/21)
 - [gianyao](https://github.com/gianyao), [areslp](https://github.com/areslp), [JujiuYey](https://github.com/JujiuYey), [acecloud123](https://github.com/acecloud123)  Contributed native Gemini image support and suggested preserving personal illustrations and adding providers. [#26](https://github.com/woniuniuniu/dsh-media-desk/pull/26) · [#22](https://github.com/woniuniuniu/dsh-media-desk/issues/22) · [#30](https://github.com/woniuniuniu/dsh-media-desk/issues/30)
-- [penny24x7](https://github.com/penny24x7), [YjAdair](https://github.com/YjAdair), [Seramys](https://github.com/Seramys), [ohalo](https://github.com/ohalo)  Added metadata for large X previews, explored an X workflow, and shared quality checks and directory feedback. [#33](https://github.com/woniuniuniu/dsh-media-desk/pull/33) · [#17](https://github.com/woniuniuniu/dsh-media-desk/pull/17) · [#37](https://github.com/woniuniuniu/dsh-media-desk/pull/37) · [#25](https://github.com/woniuniuniu/dsh-media-desk/issues/25)
+- [penny24x7](https://github.com/penny24x7), [YjAdair](https://github.com/YjAdair), [Seramys](https://github.com/Seramys), [ohalo](https://github.com/ohalo)  Added metadata for large X previews, inspired the X review workflow, and shared quality checks and directory feedback. [#33](https://github.com/woniuniuniu/dsh-media-desk/pull/33) · [#17](https://github.com/woniuniuniu/dsh-media-desk/pull/17) · [#37](https://github.com/woniuniuniu/dsh-media-desk/pull/37) · [#25](https://github.com/woniuniuniu/dsh-media-desk/issues/25)
 
 [Issues](https://github.com/woniuniuniu/dsh-media-desk/issues) are always welcome. Every one gets read.
 

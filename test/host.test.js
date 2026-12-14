@@ -377,7 +377,8 @@ test('Producer 关闭生图时只写文字，资产全部 skipped，之后可以
 
     // 之后想补画某一张，仍然可以单独发起
     await producer.regenerate('seed_2', 'cover')
-    await new Promise(r => setTimeout(r, 40))
+    for (let i = 0; i < 200 && producer.anyAssetActive('seed_2'); i++) await new Promise(r => setTimeout(r, 5))
+    assert.equal(producer.anyAssetActive('seed_2'), false)
     p = (await store.read()).items.find(i => i.id === 'seed_2').production
     assert.equal(p.cover.status, 'done')
     assert.equal(generated, 1)

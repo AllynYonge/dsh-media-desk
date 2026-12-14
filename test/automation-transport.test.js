@@ -1,4 +1,3 @@
-process.env.MEDIA_DESK_AUTOMATION = '1'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtemp, rm, readFile, stat, writeFile, mkdir, rename } from 'node:fs/promises'
@@ -115,6 +114,8 @@ test('Host lifecycle owns the bridge and shares the UI Store', async t => {
   const home = await mkdtemp(join(tmpdir(), 'md-host-')); t.after(() => rm(home, { recursive: true, force: true }))
   const previous = process.env.DSH_HOME; process.env.DSH_HOME = home; t.after(() => { if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous })
   let route; const effects = []
+  await mkdir(join(home, 'media-desk'), { recursive: true })
+  await writeFile(join(home, 'media-desk', 'settings.json'), JSON.stringify({ automation: 'write' }))
   host.apply({ effect: fn => effects.push(fn), get: name => name === 'connection' ? { requestRejection: () => undefined } : null, webServer: { register: opts => { route = opts.handler; return () => {} } } })
   assert.equal(effects.length, 2)
   const disposers = effects.map(fn => fn()); t.after(async () => { for (const dispose of disposers.reverse()) await dispose?.() })
@@ -223,6 +224,8 @@ test('Host assist uses the selected model and original chat revision path exactl
     calls++; assert.equal(config.provider, 'selected-provider'); assert.equal(config.model, 'selected-model')
     return { config, async *stream() { yield { type: 'text-delta', text: JSON.stringify({ reply: '模型改好了', ops: [], revise: { article: '## 模型修改\n正文' }, actions: [{ type: 'produce', id: focusedId }] }) } } }
   } }
+  await mkdir(join(home, 'media-desk'), { recursive: true })
+  await writeFile(join(home, 'media-desk', 'settings.json'), JSON.stringify({ automation: 'write' }))
   host.apply({ effect: fn => { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose) }, get: name => name === 'llm' ? llm : name === 'agentDefaultModel' ? { currentSelection: () => ({ provider: 'selected-provider', model: 'selected-model' }) } : name === 'connection' ? { requestRejection: () => undefined } : null, webServer: { register: () => () => {} } })
   const { AutomationClient } = await import('../src/automation/client.js'); const client = new AutomationClient({ home })
   for (let i = 0; i < 100; i++) { if ((await client.call('media_desk_status')).ok) break; await new Promise(r => setTimeout(r, 10)) }
