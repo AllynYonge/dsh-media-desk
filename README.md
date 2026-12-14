@@ -200,7 +200,7 @@ GitHub 直连不通时，换成这个 CDN 镜像，代价是它最多可能比�
 https://cdn.jsdelivr.net/gh/woniuniuniu/dsh-media-desk@main/index.json
 ```
 
-在列表找到「自媒体工作台」，确认是 **2.9.0** 后安装或更新。此版本由 GitHub 分发，直接输入 npm 包名可能装到旧版。
+在「发现」中选择「自媒体工作台」，确认版本为 **2.9.0**、来源为本项目的 GitHub 仓库，再点安装。
 
 也可以[下载 2.9.0 安装包](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.9.0/dsh-media-desk-2.9.0.tgz)，在下载目录打开终端。桌面版先完全退出应用，按所用版本任选一条执行，装好再重启。需要联网安装依赖。
 
@@ -212,7 +212,7 @@ dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.9.0.tgz"
 dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.9.0.tgz"
 ```
 
-**2. 更新。** 在插件页刷新索引并点更新，或使用新版安装包。重启后在工作台设置底部核对版本号。工作台会读取项目索引中的版本号，读取失败时查询 npm。
+**2. 更新。** 已添加索引的用户直接在「插件 → 发现」刷新索引，选择「自媒体工作台」并确认更新。原来用其他方式安装的用户也可以添加上面的索引，无需先卸载。也可以从 [GitHub 发布页](https://github.com/woniuniuniu/dsh-media-desk/releases/latest) 下载新版安装包。完全退出并重新打开 Harness 后，在工作台设置底部核对版本号。
 
 **3. 打开。** 侧栏会出现「自媒体工作台」。第一次看到的都是示例数据，方便你先看看每个页面长什么样；点右上角「示例数据 · 清空」，换成自己的。
 
@@ -360,18 +360,7 @@ dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.9.0.tgz"
 
 ## 开发
 
-```bash
-npm install && npm test        # Host 逻辑测试
-npm run watch                  # 监听 client/ 并重新打包
-npm run index                  # 发布后更新 index.json 的版本和发布时间
-scripts/dev-sandbox.sh         # 在隔离的 DSH_HOME 里跑网页版，不碰 ~/.dsh
-node scripts/mock-llm.mjs      # 模拟文字和生图模型，不花额度
-npm pack                       # 打出可安装的 tgz
-```
-
-`index.json` 是插件市场索引，`npm run index` 会按 npm 上的最新发布刷新里面的版本号和发布时间，所以每次发版后跑一次，索引里才是新版本。
-
-`scripts/mock-monid.mjs` 是假的 `monid` 命令，内容全是编的，用来不花钱测导入流程：包成名为 `monid` 的可执行文件放到 `PATH` 最前面。
+[开发指南](docs/development.md)包含本地测试、打包、模拟模型和插件索引维护说明。
 
 | 目录 | 内容 |
 | --- | --- |
