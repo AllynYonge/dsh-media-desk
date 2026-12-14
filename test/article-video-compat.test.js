@@ -246,15 +246,15 @@ test('article export uses article filenames and cover, preserves external edits,
     const production = { format: 'article', title: 'An article', article: '## A section\n\nParagraphs.', cover: { src: 'media-desk/files/cover.png', alt: 'Article cover' }, images: [{ src: 'media-desk/files/figure.png', anchor: 'A section', caption: 'Evidence' }], shots: [] }
     const options = { filesDir, exportDir: join(dir, 'export'), videoCover: Buffer.from('must-not-write') }
     const first = await saveProduction(production, options)
-    assert.deepEqual(first.files.sort(), ['文章.md', '文章封面.png', '配图1.png'].sort())
+    assert.deepEqual(first.files.sort(), ['manifest.json', '文章.md', '文章封面.png', '配图1.png'].sort())
     assert.match(await readFile(join(first.path, '文章.md'), 'utf8'), /!\[Article cover\]\(文章封面\.png\)/)
     Object.assign(production, { savedPath: first.path, savedHashes: first.hashes })
     await writeFile(join(first.path, '文章.md'), 'Edited outside the app')
     const again = await saveProduction(production, options)
-    assert.equal(again.backups.length, 1)
-    assert.equal(await readFile(join(first.path, again.backups[0]), 'utf8'), 'Edited outside the app')
+    assert.notEqual(again.path, first.path)
+    assert.equal(await readFile(join(first.path, '文章.md'), 'utf8'), 'Edited outside the app')
     const english = await withLang('en', () => saveProduction({ ...production, savedPath: undefined }, options))
-    assert.deepEqual(english.files.sort(), ['article.md', 'article-cover.png', 'figure-1.png'].sort())
+    assert.deepEqual(english.files.sort(), ['manifest.json', 'article.md', 'article-cover.png', 'figure-1.png'].sort())
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -267,7 +267,7 @@ test('old article storyboard assets are retained as legacy materials instead of 
     const production = { format: 'article', title: 'Legacy article', article: 'Keep the old article', shots: [{ shot: 'Wide', visual: 'Keep this frame', voice: 'Keep this voice', src: 'media-desk/files/old.png' }] }
     const before = JSON.stringify(production)
     const saved = await saveProduction(production, { filesDir, exportDir: join(dir, 'out') })
-    assert.deepEqual(saved.files.sort(), ['文章.md', '旧分镜01.png', '旧分镜素材.md'].sort())
+    assert.deepEqual(saved.files.sort(), ['manifest.json', '文章.md', '旧分镜01.png', '旧分镜素材.md'].sort())
     assert.match(await readFile(join(saved.path, '旧分镜素材.md'), 'utf8'), /保留旧版文章附带的分镜素材/)
     assert.equal(await readFile(join(saved.path, '旧分镜01.png'), 'utf8'), 'old-shot')
     assert.equal(JSON.stringify(production), before)

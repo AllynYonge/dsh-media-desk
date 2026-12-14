@@ -22,7 +22,7 @@ const uiBundles = await Promise.all(['article-workflow.jsx', 'studio.jsx'].map(f
     builder.onLoad({ filter: /.*/, namespace: 'article-host' }, ({ path }) => ({ contents: path === 'react' ? 'export default globalThis.fixture.React'
       : path === 'ui' ? 'export function Dialog(){}; export function Icon(){}; export function IconButton(){}'
         : path === 'chat' ? 'export function ChatPanel(){}'
-          : `const f=globalThis.fixture; export function openItem(){};export const useDesk=s=>s(f.snapshot); export const articleAction=(...args)=>f.articleAction(...args); export const fetchArticleWorkflow=(...args)=>f.fetchStatus(...args); export const loadDesk=()=>f.loadDesk(); export const dispatchOps=(...args)=>f.dispatchOps(...args); export const toast=(...args)=>f.notices.push(args); export const setDesk=p=>f.setDesk(p); export const saveProduced=(...args)=>f.exports.push(args); export const sendChat=(...args)=>f.chatSend(...args); export const watchProduction=(...args)=>{f.watches.push(args);return()=>{}}; export function cancelProduce(){};export function closeItem(){};export function regenAsset(){};export function revealSaved(){};export function runProduce(){}`, loader: 'js' }))
+          : `const f=globalThis.fixture; export function openItem(){};export function selectAccount(){};export function uploadFile(){};export function cancelArticleEditing(){};export function isCurrentArticleEditor(){};export function releaseArticleEditor(){};export function setArticleEditing(){};export function touchArticleEditor(){};export function dismissExportRecovery(){};export function runVersionOperation(){};export const useDesk=s=>s(f.snapshot); export const articleAction=(...args)=>f.articleAction(...args); export const fetchArticleWorkflow=(...args)=>f.fetchStatus(...args); export const loadDesk=()=>f.loadDesk(); export const dispatchOps=(...args)=>f.dispatchOps(...args); export const toast=(...args)=>f.notices.push(args); export const setDesk=p=>f.setDesk(p); export const saveProduced=(...args)=>f.exports.push(args); export const sendChat=(...args)=>f.chatSend(...args); export const watchProduction=(...args)=>{f.watches.push(args);return()=>{}}; export function cancelProduce(){};export function closeItem(){};export function regenAsset(){};export function revealSaved(){};export function runProduce(){}`, loader: 'js' }))
   } }],
 })))
 
@@ -126,12 +126,12 @@ function deskFixture(respond) {
   const sandbox = { module: { exports: {} }, require: () => ({}), structuredClone, setTimeout: () => 1, clearTimeout() {}, fetch: async (url, options) => {
     const body = options.body ? JSON.parse(options.body) : undefined
     requests.push({ url, body })
-    const data = await respond?.(url, body) || { state, workflow: articleWorkspace(state.items[0]) }
+    const data = url.endsWith('/seal') ? { production: { format: 'article' }, versionId: 'v1' } : await respond?.(url, body) || { state, workflow: articleWorkspace(state.items[0]) }
     return { ok: data.httpOk !== false, status: 409, json: async () => data }
   } }
   vm.runInNewContext(deskBundle.outputFiles[0].text, sandbox)
   const desk = sandbox.module.exports
-  desk.setDesk({ state })
+  desk.setDesk({ state, workspaceEntered: true })
   return { desk, requests, state }
 }
 
@@ -410,8 +410,9 @@ test('请求契约：旧聊天produce action文章只打开，视频仍成稿；
   const article = deskFixture(url => ({ state: article.state, actions: url.endsWith('/chat') ? [{ type: 'produce', id: 'article-a' }] : [] }))
   await article.desk.sendChat('成稿')
   assert.equal(article.requests.some(value => value.url.endsWith('/produce')), false)
+  article.desk.openItem('article-a')
   await article.desk.saveProduced('article-a')
-  assert.deepEqual(article.requests.at(-1).body, { id: 'article-a' })
+  assert.deepEqual(article.requests.at(-1).body, { id: 'article-a', accountId: null, versionId: 'v1' })
   const video = deskFixture(url => ({ state: video.state, actions: url.endsWith('/chat') ? [{ type: 'produce', id: 'article-a' }] : [] }))
   video.state.items[0].creationFormat = 'script'
   await video.desk.sendChat('成稿')

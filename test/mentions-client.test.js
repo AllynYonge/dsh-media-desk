@@ -91,7 +91,7 @@ function deskFixture(respond) {
   }
   vm.runInNewContext(deskBundle.outputFiles[0].text, sandbox)
   const desk = sandbox.module.exports
-  desk.setDesk({ state })
+  desk.setDesk({ state, workspaceEntered: true })
   return { desk, requests, state, signals }
 }
 

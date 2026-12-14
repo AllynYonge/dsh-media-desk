@@ -156,10 +156,13 @@ test('proposeRules 没有数据时不提案', () => {
   assert.equal(proposeRules(state).length, 0)
 })
 
-test('computeInsights 汇总与逐日数据一致', () => {
+test('computeInsights 演示累计快照与独立平台汇总一致，跨日差值不冒充每日新增', () => {
   const state = seed()
   const data = computeInsights(state)
-  assert.equal(data.daily.reduce((a, b) => a + b.views, 0), data.views)
+  assert.equal(data.top.reduce((a, b) => a + b.views, 0), data.views)
+  assert.ok(data.daily.every(row => row.views === null && row.partial))
+  assert.ok(data.timeline.reasons['cross-day'] > 0)
+  assert.ok(state.metrics.every(row => row.semantics === 'cumulative' && row.source === 'demo'))
   assert.equal(data.platforms.reduce((a, b) => a + b.views, 0), data.views)
 })
 
@@ -603,16 +606,18 @@ test('saveProduction 写出文章、脚本和素材，标题里的路径字符�
     p.shots[0].src = 'media-desk/assets/../../secret.jpg'
     p.shots[0].voice = '带|竖线'
     const saved = await saveProduction(p, { filesDir, exportDir: join(dir, 'out'), videoCover: Buffer.from([0xff, 0xd8, 0xff]) })
-    assert.equal(saved.path, join(dir, 'out', '危险 标题 测试'))
+    assert.ok(saved.path.startsWith(join(dir, 'out', '危险 标题 测试--unversioned--')))
     const names = await readdir(saved.path)
-    assert.deepEqual(names.sort(), ['分镜脚本.md', '封面原图.jpg', '视频封面.jpg', '脚本.md', '配图1.jpg'].sort())
+    assert.deepEqual(names.sort(), ['manifest.json', '分镜脚本.md', '封面原图.jpg', '视频封面.jpg', '脚本.md', '配图1.jpg'].sort())
     const article = await readFile(join(saved.path, '脚本.md'), 'utf8')
     assert.match(article, /^# \.\.\/危险/)
         assert.match(article, /这里要改。\n\n!\[图\]\(配图1\.jpg\)/)
     assert.match(await readFile(join(saved.path, '分镜脚本.md'), 'utf8'), /带｜竖线/)
-    // 再存一次写回同一个文件夹
+    // 每次保存都创建新目录，保留旧目录中的用户修改。
     p.savedPath = saved.path
-    assert.equal((await saveProduction({ ...p, title: '改名了' }, { filesDir, exportDir: join(dir, 'out') })).path, saved.path)
+    await writeFile(join(saved.path, '脚本.md'), 'USER EDIT')
+    assert.notEqual((await saveProduction({ ...p, title: '改名了' }, { filesDir, exportDir: join(dir, 'out') })).path, saved.path)
+    assert.equal(await readFile(join(saved.path, '脚本.md'), 'utf8'), 'USER EDIT')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -850,21 +855,21 @@ test('Monid：花费累加，资料失败不影响内容，预算拦截和没装
   assert.deepEqual(await monidStatus(async () => ({ balance: { value: 1.5, currency: 'USD' } })), { state: 'ready', balance: { value: 1.5, currency: 'USD' } })
 })
 
-test('Monid：重复导入只更新数字，示例数据退出统计，没有播放量时按互动排序', async () => {
+test('Monid：重复导入保留累计快照，示例数据退出统计，没有播放量时按互动排序', async () => {
   const { importPosts, normalizePosts, postsToMaterial } = await import('../src/monid.js')
   const { computeInsights } = await import('../src/learn.js')
   const posts = normalizePosts('小红书', xhsOutput)
   const draft = { items: [{ id: 's', title: '示例', status: 'published', sample: true }], metrics: [{ id: 'sm', itemId: 's', platform: '抖音', date: '2026-01-01T00:00:00Z', views: 9999, likes: 1, sample: true }], accounts: [{ id: 'sa', followers: 500, sample: true }] }
   const account = { platform: '小红书', id: 'x', url: 'https://www.xiaohongshu.com/user/profile/x' }
-  const first = importPosts(draft, { account, profile: { nickname: '我', followers: 100 }, posts })
+  const first = importPosts(draft, { account, profile: { nickname: '我', followers: 100 }, posts, now: '2026-01-01T08:00:00Z' })
   assert.deepEqual(first, { added: 1, updated: 0 })
   const item = draft.items.find(row => row.imported)
   item.title = '我改过的标题'
-  const second = importPosts(draft, { account, profile: { nickname: '我', followers: 120 }, posts: [{ ...posts[0], likes: 50 }] })
+  const second = importPosts(draft, { account, profile: { nickname: '我', followers: 120 }, posts: [{ ...posts[0], likes: 50 }], now: '2026-01-01T09:00:00Z' })
   assert.deepEqual(second, { added: 0, updated: 1 })
   assert.equal(draft.items.filter(row => row.imported).length, 1)
   assert.equal(item.title, '我改过的标题')
-  assert.equal(draft.metrics.filter(row => row.externalId).length, 1)
+  assert.equal(draft.metrics.filter(row => row.externalId).length, 2)
   assert.equal(draft.accounts.filter(row => row.externalId).length, 1)
   const insights = computeInsights(draft)
   assert.equal(insights.hasSample, false)
@@ -1329,7 +1334,8 @@ test('英文词典：新加的界面文字都有译文', async () => {
   const { CORE } = await import('../client/en/core.js')
   const { PAGES } = await import('../client/en/pages.js')
   const { STUDIO } = await import('../client/en/studio.js')
-  const client = new Set([...Object.keys(CORE), ...Object.keys(PAGES), ...Object.keys(STUDIO)])
+  const { ACCOUNTS } = await import('../client/en/accounts.js')
+  const client = new Set([...Object.keys(ACCOUNTS), ...Object.keys(CORE), ...Object.keys(PAGES), ...Object.keys(STUDIO)])
   // 界面上成句的中文，至少要能查到译文（纯符号和单字标签放行）
   const missing = []
   for (const file of ['client/index.jsx', 'client/chat.jsx', 'client/canvas.jsx', 'client/content.jsx', 'client/schedule.jsx', 'client/insights.jsx', 'client/style.jsx', 'client/studio.jsx', 'client/ui.jsx']) {
@@ -1509,6 +1515,6 @@ test('Windows：含空格和中文的相对 .cmd 转发、保留文件名与主�
     }
     assert.equal(resolveExportDir('~\\写作'), resolveExportDir('~/写作'))
     const out = await saveProduction({ title: 'CON', article: 'text' }, {filesDir: dir, exportDir: dir})
-    assert.equal(out.path, join(dir, '_CON'))
+    assert.ok(out.path.startsWith(join(dir, '_CON--')))
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

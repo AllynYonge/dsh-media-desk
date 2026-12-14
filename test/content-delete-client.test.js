@@ -19,7 +19,7 @@ const bundle = await build({
     builder.onLoad({ filter: /.*/, namespace: 'delete-host' }, ({ path }) => ({ contents: path === 'react' ? 'export default globalThis.fixture.React'
       : path === 'ui' ? 'export function Dialog(){}; export function Icon(){}; export function IconButton(){}; export function Segmented(){};export function Empty(){}'
         : path === 'chat' ? 'export function ChatPanel(){}'
-          : `const f=globalThis.fixture;export const useDesk=s=>s(f.snapshot);export const dispatchOps=(...args)=>f.dispatchOps(...args);export const setDesk=p=>f.setDesk(p);export const openItem=(...args)=>f.opened.push(args);export const closeItem=()=>f.closed++;export function toast(){};export function articleAction(){};export const fetchArticleWorkflow=async()=>({busy:false});export async function loadDesk(){};export async function saveProduced(){};export async function sendChat(){};export const watchProduction=()=>()=>{};export function cancelProduce(){};export function regenAsset(){};export function revealSaved(){};export function runProduce(){}` }))
+          : `const f=globalThis.fixture;export function selectAccount(){};export function uploadFile(){};export function cancelArticleEditing(){};export function isCurrentArticleEditor(){};export function releaseArticleEditor(){};export function setArticleEditing(){};export function touchArticleEditor(){};export function dismissExportRecovery(){};export function runVersionOperation(){};export const useDesk=s=>s(f.snapshot);export const dispatchOps=(...args)=>f.dispatchOps(...args);export const setDesk=p=>f.setDesk(p);export const openItem=(...args)=>f.opened.push(args);export const closeItem=()=>f.closed++;export function toast(){};export function articleAction(){};export const fetchArticleWorkflow=async()=>({busy:false});export async function loadDesk(){};export async function saveProduced(){};export async function sendChat(){};export const watchProduction=()=>()=>{};export function cancelProduce(){};export function regenAsset(){};export function revealSaved(){};export function runProduce(){}` }))
   } }],
 })
 
@@ -29,7 +29,7 @@ const plain = value => JSON.parse(JSON.stringify(value))
 
 function fixture(component = 'DeleteContentButton', props = {}) {
   const row = props.item || item()
-  const f = { props: { item: row, items: [row], ...props }, snapshot: { state: { items: [row], chat: [], styles: [], draftFormat: 'script' }, focusId: row.id, articleBusy: {}, deletingItems: {}, live: {}, settings: {} }, calls: [], opened: [], closed: 0 }
+  const f = { props: { item: row, items: [row], ...props }, snapshot: { allState: { accounts: [] }, state: { items: [row], chat: [], styles: [], draftFormat: 'script' }, focusId: row.id, articleBusy: {}, deletingItems: {}, live: {}, settings: {} }, calls: [], opened: [], closed: 0 }
   const slots = [], deps = new Map(), cleanups = new Map()
   let hook = 0, pending = [], dirty = true, tree
   f.React = {
@@ -65,7 +65,7 @@ test('删除入口：文章和视频的 Studio 共用顶部按钮；看板和表
     const f = fixture('Studio', { item: { ...item(), creationFormat: format, production: { ...item().production, format } } })
     const top = f.nodes(node => node.props.className === 'md-studio-actions')[0]
     assert.ok(top)
-    assert.equal(top.children.filter(node => node.type?.name === 'DeleteContentButton').length, 1)
+    assert.equal(top.children.filter(node => node?.type?.name === 'DeleteContentButton').length, 1)
   }
   const board = fixture('BoardCard')
   const wrapper = board.render()

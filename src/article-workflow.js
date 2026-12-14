@@ -1,3 +1,4 @@
+import { scopeState } from './accounts.js'
 import { syncOriginal } from './produce.js'
 // Article edits produce a reviewable candidate; only accepting it changes the document.
 import { createHash, randomUUID } from 'node:crypto'
@@ -129,7 +130,8 @@ export class ArticleWorkflow {
     if (!ACTIONS.has(action)) throw failure('文章步骤无效')
     if (action === 'write') action = 'generate_draft'
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw failure('请提供当前文章版本')
-    const snapshot = clone(await this.store.read())
+    const state = await this.store.read()
+    const snapshot = clone(scopeState(state, state.items.find(row => row.id === id)?.accountId ?? null))
     const item = snapshot.items.find(row => row.id === id)
     if (!item) throw failure('找不到这条内容', 404)
     if (creationFormat(item, snapshot.draftFormat) !== 'article') throw failure('请先切换到文章创作', 409)
@@ -199,7 +201,7 @@ export class ArticleWorkflow {
       const index = state.items.findIndex(row => row.id === id)
       if (index < 0) throw failure('找不到这条内容', 404)
       const item = clone(state.items[index]), workspace = articleWorkspace(item)
-      const stale = workspace.revision !== candidate.baseRevision || creationFormat(item, state.draftFormat) !== 'article' || documentHash(item) !== candidate.baseTextHash
+      const stale = workspace.revision !== candidate.baseRevision || creationFormat(item, scopeState(state, item.accountId ?? null).draftFormat) !== 'article' || documentHash(item) !== candidate.baseTextHash
       if (stale) candidate = { ...candidate, stale: true }
       workspace.editCandidates = [...workspace.editCandidates || [], clone(candidate)].slice(-8)
       item.articleWorkflow = workspace
@@ -219,7 +221,7 @@ export class ArticleWorkflow {
       const index = state.items.findIndex(row => row.id === id)
       if (index < 0) throw failure('找不到这条内容', 404)
       const item = clone(state.items[index]), workspace = articleWorkspace(item)
-      const stale = workspace.revision !== revision || creationFormat(item, state.draftFormat) !== 'article'
+      const stale = workspace.revision !== revision || creationFormat(item, scopeState(state, item.accountId ?? null).draftFormat) !== 'article'
       if (stale) {
         if (!candidate) throw failure('内容已更新，请刷新后再试', 409)
         // Preserve a late model result as a candidate, never as the current user's draft.
