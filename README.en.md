@@ -184,7 +184,7 @@ If github.com is hard to reach from your network, use this CDN mirror instead â€
 https://cdn.jsdelivr.net/gh/woniuniuniu/dsh-media-desk@main/index.json
 ```
 
-Select **Media Desk 2.9.0** in the list. This release is distributed via GitHub. Using only the npm package name may install an older version.
+In Discover, select **Media Desk 2.9.0**. Check that the source is this GitHub repository and confirm installation.
 
 Alternatively, [download 2.9.0](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.9.0/dsh-media-desk-2.9.0.tgz). Quit Harness and run one command in the download directory. Dependency installation requires internet access.
 
@@ -196,7 +196,7 @@ dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.9.0.tgz"
 dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.9.0.tgz"
 ```
 
-**2. Update.** Refresh the index and update in Plugins or install the new archive. Restart and check the version in Settings. The update check reads the project index and falls back to npm.
+**2. Update.** Refresh the index in **Plugins â†’ Discover**, select Media Desk and confirm the update. If you installed it another way, add the index above without uninstalling first. You can also download the latest archive from [GitHub Releases](https://github.com/woniuniuniu/dsh-media-desk/releases/latest). Fully quit and reopen Harness, then check the version in Settings.
 
 **3. Open.** **Media Desk** appears in the sidebar. On first launch it's filled with sample data so you can explore every page. Click **Clear sample data** in the top right when you're ready to start with your own.
 
@@ -346,18 +346,7 @@ Thanks to everyone who has contributed code:
 
 ## Development
 
-```bash
-npm install && npm test        # host logic tests
-npm run watch                  # rebuild when client/ changes
-npm run index                  # refresh index.json after a release
-scripts/dev-sandbox.sh         # run the web version in an isolated DSH_HOME
-node scripts/mock-llm.mjs      # mock text and image models, no quota used
-npm pack                       # build the installable tgz
-```
-
-`index.json` is the plugin market index; `npm run index` refreshes its version and publish time from the latest npm release, so run it once after every release.
-
-`scripts/mock-monid.mjs` is a fake `monid` command that returns made-up content, so you can test the import flow for free. Wrap it as an executable named `monid` and put it first on your `PATH`.
+See the [development guide](docs/development.md#development) for local tests, packaging, mock services and plugin index maintenance.
 
 | Path | Contents |
 | --- | --- |
