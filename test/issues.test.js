@@ -205,3 +205,40 @@ test('#15 一篇内容有导入的累计数据时，手动再录的不重复计�
   assert.equal(manual.imported, false)
   assert.equal(manual.skipped, 0)
 })
+
+test('通用生图：直接返回任务号，查询排队及临时错误后下载数组中的图片地址，只提交一次', async () => {
+  const seen = []
+  let polls = 0
+  const fetchImpl = async (url, init) => {
+    seen.push(String(url))
+    if (init.method === 'POST') return Response.json({ code: 200, data: [{ task_id: 'task_123', status: 'submitted' }] })
+    if (String(url).includes('/tasks/')) {
+      assert.equal(String(url), GATEWAY.baseUrl + '/tasks/task_123')
+      assert.equal(init.headers.authorization, 'Bearer ' + GATEWAY.apiKey)
+      polls++
+      if (polls === 1) return new Response('busy', { status: 503 })
+      if (polls === 2) return Response.json({ data: { status: 'processing' } })
+      return Response.json({ data: { status: 'completed', result: { images: [{ url: ['https://93.184.216.34/image.png'] }] } } })
+    }
+    assert.equal(init.headers?.authorization, undefined)
+    return new Response(PNG)
+  }
+  const result = await generateImage(GATEWAY, 'paper boat', { fetchImpl, pollIntervalMs: 0 })
+  assert.deepEqual(result.buffer, PNG)
+  assert.equal(seen.filter(url => url.endsWith('/generations')).length, 1)
+  assert.equal(polls, 3)
+})
+
+test('通用生图：任务报错、空结果、查询失败和非法编号都不重复提交，也不返回密钥', async () => {
+  for (const id of ['failed', 'completed', 'network', '../outside']) {
+    let submissions = 0
+    const fetchImpl = async (url, init) => {
+      if (init.method === 'POST') { submissions++; return Response.json({ task_id: id }) }
+      if (id === 'network') throw new TypeError('offline')
+      assert.ok(!String(url).includes('outside'))
+      return Response.json({ data: { status: id, error: { message: GATEWAY.apiKey } } })
+    }
+    await assert.rejects(generateImage(GATEWAY, 'test', { fetchImpl, pollIntervalMs: 0 }), error => error.permanent && !error.message.includes(GATEWAY.apiKey))
+    assert.equal(submissions, 1)
+  }
+})

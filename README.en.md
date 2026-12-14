@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img alt="DeepSeek Harness 0.2.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.x-111?style=flat-square">
+  <img alt="DeepSeek Harness 0.2.x / 0.3.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.x%20%2F%200.3.x-111?style=flat-square">
   <img alt="Mac desktop and web" src="https://img.shields.io/badge/Mac%20desktop-web-111?style=flat-square">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-open%20source-111?style=flat-square"></a>
   <a href="https://github.com/woniuniuniu/dsh-media-desk/stargazers"><img alt="Star" src="https://img.shields.io/github/stars/woniuniuniu/dsh-media-desk?style=flat-square&color=111&label=Star"></a>
@@ -150,7 +150,14 @@ It works with TikTok, Instagram, YouTube and X as well as Chinese platforms (Red
 <a id="get-started"></a>
 ## Get started
 
-Requires DeepSeek Harness `0.2.1-rc.5` or later in the `0.2.x` line. Tested on `0.2.2-rc.1`, desktop and web.
+**2.8.0** was tested with Harness 0.3.0-rc.2 on macOS and web. For “Unauthorized” after a Harness upgrade, update Media Desk to 2.8.0 and restart Harness.
+
+- Select **DeepSeek V4.1 Flash · 1214** through DeepSeek Account or the official API provider. The [December 14 update](https://api-docs.deepseek.com/updates/) uses the existing `deepseek-flash` ID. Existing selections stay in place.
+- Add one sub-idea per line. Pick multiple platforms at once and optionally generate a draft for each. Each draft uses model credits and has its own schedule and export. Publishing is manual.
+- Upload or replace covers, illustrations and storyboard images. Recomposition and new platform versions retain your uploads and skip image generation in those slots.
+- In Image API settings choose the custom provider. Enter the base URL ending in `/v1` or the full generation URL, API key and model name. Compatible providers can return an image directly or a `task_id` for polling at `GET /tasks/{id}`.
+- To read a public page in chat, start the message with `read link:` followed by its URL. Up to three pages are sent as reference text to the selected model. Avoid private links.
+- For slow HTTP image services, try a timeout of 900 seconds and one image at a time under advanced settings. A timeout does not trigger a second generation request.
 
 **1. Install.** Open **Plugins** in the DeepSeek Harness sidebar and switch on the experimental index support: on DSH `0.2.2` and later it is **Custom plugin indexes** under **Experimental plugins**; on the `0.2.1` line it is **Custom plugin markets**, under **More** beside **Experimental plugins**. The page then shows the **Installed** and **Discover** tabs.
 
@@ -166,19 +173,19 @@ If github.com is hard to reach from your network, use this CDN mirror instead �
 https://cdn.jsdelivr.net/gh/woniuniuniu/dsh-media-desk@main/index.json
 ```
 
-**Media Desk** shows up in the list; install it from there. It installs the same `dsh-media-desk` npm package, the index just saves typing the package name.
+Select **Media Desk 2.8.0** in the list. This release is distributed via GitHub. Using only the npm package name may install an older version.
 
-Without the index, go to Plugins → Add plugin, enter `dsh-media-desk`, and install. You can also install from the command line. Quit the desktop app completely (⌘Q) first and reopen it afterwards. For the web version, restart `dsh web`. If the `dsh` command isn't available in your terminal, choose "Manage dsh command" from the desktop app's menu.
+Alternatively, [download 2.8.0](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.8.0/dsh-media-desk-2.8.0.tgz). Quit Harness and run one command in the download directory. Dependency installation requires internet access.
 
 ```bash
-dsh plugin --profile desktop add dsh-media-desk
+dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
 ```bash
-dsh plugin --profile web add dsh-media-desk
+dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
-**2. Update.** When a new version comes out, the Plugins page shows an update — click it; a command-line install runs the same command again. Media Desk also checks npm itself (at most once an hour, reading only the version number): when a newer version exists the top bar shows `↑ vX.Y.Z`, Settings shows the version you are on, and the badge opens the npm page with the upgrade command. To install offline, download `dsh-media-desk-*.tgz` from [Releases](https://github.com/woniuniuniu/dsh-media-desk/releases/latest) and use `"file:$PWD/dsh-media-desk-VERSION.tgz"` in place of the package name.
+**2. Update.** Refresh the index and update in Plugins or install the new archive. Restart and check the version in Settings. The update check reads the project index and falls back to npm.
 
 **3. Open.** **Media Desk** appears in the sidebar. On first launch it's filled with sample data so you can explore every page. Click **Clear sample data** in the top right when you're ready to start with your own.
 
@@ -197,7 +204,7 @@ The plugin is free and ships with no API keys. Anything that uses a model runs o
 | **Cover, images, storyboard** | Your image API key, or a registered DSH subscription image tool, selected in settings | Script and storyboard text still work, and the cover is made from text |
 | **Account import** (optional) | Monid, a third-party data service billed per request. Under a cent per TikTok, Instagram or X account; about $0.02 for RedNote | Enter numbers by hand, or paste posts to learn a style |
 
-Images work with any service compatible with the OpenAI Images API (`POST {endpoint}/images/generations`), and with Alibaba Bailian: Qwen-Image uses the sync endpoint, while Wan 2.5 and earlier use the async task API. OpenAI, xAI, Volcengine Ark, Zhipu, SiliconFlow, Alibaba Bailian, Bailian Token Plan and Bailian Wan (async) come pre-filled, or you can add a custom endpoint. Click **Generate test image** to check that it works. Each draft makes 9 images by default, and you can change that; you can also uncheck **Draw images** before **Draft it** to get text only this time, and draw individual images later. Your key is stored only in the local `settings.json` (file mode 600). It never goes into your content data and is never sent to the text model.
+Images work with any service compatible with the OpenAI Images API (`POST {endpoint}/images/generations`), with the Gemini native API (`POST {endpoint}/v1beta/models/{model}:generateContent`; set the endpoint to `https://generativelanguage.googleapis.com` and the size becomes an aspect ratio), and with Alibaba Bailian: Qwen-Image uses the sync endpoint, while Wan 2.5 and earlier use the async task API. OpenAI, xAI, Gemini, Volcengine Ark, Zhipu, SiliconFlow, Alibaba Bailian, Bailian Token Plan and Bailian Wan (async) come pre-filled, or you can add a custom endpoint. Click **Generate test image** to check that it works. Each draft makes 9 images by default, and you can change that; you can also uncheck **Draw images** before **Draft it** to get text only this time, and draw individual images later. Your key is stored only in the local `settings.json` (file mode 600). It never goes into your content data and is never sent to the text model.
 
 <br>
 
@@ -306,6 +313,17 @@ To the people who tried it carefully, tracked problems down and sent fixes:
 - [ytzhangFTD](https://github.com/ytzhangFTD), for noticing that an idea's notes disappear inside the studio and pinpointing the missing render path ([#13](https://github.com/woniuniuniu/dsh-media-desk/issues/13))
 - [giuliano1101](https://github.com/giuliano1101), for finding that stats for the same post could be counted twice ([#15](https://github.com/woniuniuniu/dsh-media-desk/issues/15)) and that saving again overwrote hand edits in the export folder ([#16](https://github.com/woniuniuniu/dsh-media-desk/issues/16)), and for building a full take on multiple accounts, a CLI and MCP server, and version history that we're learning from ([#14](https://github.com/woniuniuniu/dsh-media-desk/pull/14))
 - [wmaly13](https://github.com/wmaly13), for spotting the off-centre Script / Article labels in the format switch and suggesting sub-ideas under an idea ([#18](https://github.com/woniuniuniu/dsh-media-desk/issues/18))
+
+### Community contributions and feedback
+
+- [gcoulu](https://github.com/gcoulu), [mode365Dong](https://github.com/mode365Dong), [Logic-Leon](https://github.com/Logic-Leon), [hughieyang](https://github.com/hughieyang), [Yanverse](https://github.com/Yanverse), [Pompe11](https://github.com/Pompe11), [TJundx](https://github.com/TJundx)  Reproduced the loading failure across macOS, Windows and multiple Harness builds, and traced the 403 responses. [#27](https://github.com/woniuniuniu/dsh-media-desk/issues/27) · [#29](https://github.com/woniuniuniu/dsh-media-desk/issues/29) · [#31](https://github.com/woniuniuniu/dsh-media-desk/issues/31) · [#40](https://github.com/woniuniuniu/dsh-media-desk/issues/40)
+- [aipuaipu](https://github.com/aipuaipu), [YottaChiu](https://github.com/YottaChiu), [sealamla](https://github.com/sealamla), [python3603](https://github.com/python3603)  Proposed route authentication fixes and flagged the 0.3 installation limit. [#32](https://github.com/woniuniuniu/dsh-media-desk/pull/32) · [#34](https://github.com/woniuniuniu/dsh-media-desk/pull/34) · [#39](https://github.com/woniuniuniu/dsh-media-desk/pull/39) · [#38](https://github.com/woniuniuniu/dsh-media-desk/issues/38)
+- [ofri-peretz](https://github.com/ofri-peretz)  Handled media read errors that could crash the host. [#35](https://github.com/woniuniuniu/dsh-media-desk/pull/35)
+- [sealamla](https://github.com/sealamla), [elon1122](https://github.com/elon1122)  Improved article extraction, duplicate job handling and recovery after failed writes, with examples from news sites. [#36](https://github.com/woniuniuniu/dsh-media-desk/pull/36)
+- [YZhuAndrew](https://github.com/YZhuAndrew), [JakeLi168](https://github.com/JakeLi168)  Traced both timeouts for local image generation and the backgrounds affected by transparent themes. [#23](https://github.com/woniuniuniu/dsh-media-desk/issues/23) · [#24](https://github.com/woniuniuniu/dsh-media-desk/issues/24)
+- [cityrenew](https://github.com/cityrenew), [bescriptkiddie](https://github.com/bescriptkiddie)  Suggested platform-specific drafts and prototyped references, slash commands and selection editing. [#28](https://github.com/woniuniuniu/dsh-media-desk/issues/28) · [#20](https://github.com/woniuniuniu/dsh-media-desk/pull/20) · [#21](https://github.com/woniuniuniu/dsh-media-desk/pull/21)
+- [gianyao](https://github.com/gianyao), [areslp](https://github.com/areslp), [JujiuYey](https://github.com/JujiuYey), [acecloud123](https://github.com/acecloud123)  Contributed native Gemini image support and suggested preserving personal illustrations and adding providers. [#26](https://github.com/woniuniuniu/dsh-media-desk/pull/26) · [#22](https://github.com/woniuniuniu/dsh-media-desk/issues/22) · [#30](https://github.com/woniuniuniu/dsh-media-desk/issues/30)
+- [penny24x7](https://github.com/penny24x7), [YjAdair](https://github.com/YjAdair), [Seramys](https://github.com/Seramys), [ohalo](https://github.com/ohalo)  Added metadata for large X previews, explored an X workflow, and shared quality checks and directory feedback. [#33](https://github.com/woniuniuniu/dsh-media-desk/pull/33) · [#17](https://github.com/woniuniuniu/dsh-media-desk/pull/17) · [#37](https://github.com/woniuniuniu/dsh-media-desk/pull/37) · [#25](https://github.com/woniuniuniu/dsh-media-desk/issues/25)
 
 [Issues](https://github.com/woniuniuniu/dsh-media-desk/issues) are always welcome. Every one gets read.
 

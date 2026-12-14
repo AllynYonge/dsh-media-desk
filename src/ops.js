@@ -14,7 +14,7 @@ export function statusLabel(status) {
 }
 
 const ITEM_FIELDS = {
-  title: 'text', body: 'text', kind: 'kind', url: 'url', source: 'text', tags: 'list', status: 'status', angleId: 'id',
+  title: 'text', body: 'text', subIdeas: 'text', kind: 'kind', url: 'url', source: 'text', tags: 'list', status: 'status', angleId: 'id',
   personaIds: 'list', parentId: 'id', rel: 'text', scheduledAt: 'date', platform: 'platform', pinned: 'bool', media: 'media', pos: 'pos', score: 'num',
 }
 const PERSON_FIELDS = { name: 'text', role: 'text', note: 'text', traits: 'list', tone: 'num' }
@@ -136,6 +136,20 @@ const handlers = {
     if (item.status === 'published') applyStatus(item, 'published')
     state.items.unshift(item)
     return { text: tr('记下灵感《{title}》', { title: short(item.title) }), target: item.id, kind: 'item' }
+  },
+  platform_copy(state, op, now) {
+    const source = findById(state.items, op.id)
+    if (!PLATFORMS.includes(op.platform)) throw new Error(tr('数据需要平台'))
+    // 只复用灵感素材。成稿、导出路径、排期和复盘数据各自独立。
+    const { title, kind, body, subIdeas, tags, url, media, angleId, personaIds } = source
+    const receipt = handlers.add_item(state, {
+      title, kind, body, subIdeas, tags, url, media, angleId, personaIds,
+      source: source.source, platform: op.platform,
+    }, now)
+    const copy = state.items[0]
+    copy.variantOf = source.variantOf || source.id
+    if (source.originals) copy.originals = { ...source.originals }
+    return receipt
   },
   update_item(state, op) {
     const item = findById(state.items, op.id)

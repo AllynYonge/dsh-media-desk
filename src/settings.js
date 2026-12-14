@@ -1,10 +1,10 @@
 // 工作台设置。密钥和内容数据分开存放，文件权限 600，也不会返回给浏览器。
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tr } from './i18n.js'
 
 const DEFAULTS = {
-  image: { source: 'http', protocol: 'openai', baseUrl: '', model: '', apiKey: '', size: '1536x1024', quality: '', toolSize: '1536x1024', toolQuality: '', extra: '' },
+  image: { timeoutSeconds: 300, concurrency: 3, source: 'http', protocol: 'openai', baseUrl: '', model: '', apiKey: '', size: '1536x1024', quality: '', toolSize: '1536x1024', toolQuality: '', extra: '' },
   // 助手文字模型：空对象表示跟随 DeepSeek Harness 默认模型
   assistant: { provider: '', model: '' },
   voice: '',
@@ -28,13 +28,24 @@ export class Settings {
 
   async read() {
     // 每次都读文件：桌面版和 Web 版可能同时运行
+    let text
     try {
-      const saved = JSON.parse(await readFile(this.file, 'utf8'))
-      this.value = { ...DEFAULTS, ...saved, image: { ...DEFAULTS.image, ...saved.image }, assistant: { ...DEFAULTS.assistant, ...(saved.assistant ?? {}) } }
+      text = await readFile(this.file, 'utf8')
     } catch (err) {
       if (err.code !== 'ENOENT') throw err
       this.value = structuredClone(DEFAULTS)
+      return this.value
     }
+    let saved
+    try {
+      saved = JSON.parse(text)
+      if (!saved || Array.isArray(saved) || typeof saved !== 'object') throw new Error('invalid settings')
+    } catch {
+      // 设置文件坏了不能连累整个工作台：留一份现场，按默认值继续
+      await copyFile(this.file, `${this.file}.corrupt-${Date.now()}`).catch(() => {})
+      saved = {}
+    }
+    this.value = { ...DEFAULTS, ...saved, image: { ...DEFAULTS.image, ...(saved.image ?? {}) }, assistant: { ...DEFAULTS.assistant, ...(saved.assistant ?? {}) } }
     return this.value
   }
 
@@ -43,6 +54,8 @@ export class Settings {
     const current = await this.read()
     const next = structuredClone(current)
     const image = patch.image ?? {}
+    if (image.timeoutSeconds !== undefined) next.image.timeoutSeconds = clamp(image.timeoutSeconds, 30, 3600, current.image.timeoutSeconds)
+    if (image.concurrency !== undefined) next.image.concurrency = clamp(image.concurrency, 1, 6, current.image.concurrency)
     if (image.source !== undefined) {
       if (!['http', 'tool'].includes(image.source)) throw Object.assign(new Error(tr('生图来源无效')), { status: 400 })
       next.image.source = image.source
@@ -74,6 +87,11 @@ export class Settings {
         url = url.replace(/\/images\/generations$/, '')
       }
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw Object.assign(new Error(tr('接口地址要以 http:// 或 https:// 开头')), { status: 400 })
+      if (url) {
+        let endpoint
+        try { endpoint = new URL(url) } catch {}
+        if (!endpoint || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw Object.assign(new Error(tr('请输入不含密钥和查询参数的接口地址')), { status: 400 })
+      }
       next.image.baseUrl = url
     }
     if (typeof image.extra === 'string') {
@@ -88,6 +106,11 @@ export class Settings {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Object.assign(new Error(tr('附加参数要是一个 JSON 对象')), { status: 400 })
       }
       next.image.extra = extra
+    }
+    // 更换服务后避免把上一家的密钥交给新的域名。
+    if (current.image.baseUrl !== next.image.baseUrl && current.image.apiKey) {
+      const origin = value => { try { return new URL(value).origin } catch { return null } }
+      if (!origin(next.image.baseUrl) || origin(next.image.baseUrl) !== origin(current.image.baseUrl)) next.image.apiKey = ''
     }
     if (typeof image.apiKey === 'string' && image.apiKey.trim()) next.image.apiKey = image.apiKey.trim()
     if (image.clearKey === true) next.image.apiKey = ''

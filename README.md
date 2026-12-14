@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="DeepSeek Harness 0.2.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.x-111?style=flat-square">
+  <img alt="DeepSeek Harness 0.2.x / 0.3.x" src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.x%20%2F%200.3.x-111?style=flat-square">
   <img alt="Mac 桌面版与网页版" src="https://img.shields.io/badge/Mac%20%E6%A1%8C%E9%9D%A2%E7%89%88-%E7%BD%91%E9%A1%B5%E7%89%88-111?style=flat-square">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/MIT-%E5%BC%80%E6%BA%90-111?style=flat-square"></a>
   <a href="https://github.com/woniuniuniu/dsh-media-desk/stargazers"><img alt="Star" src="https://img.shields.io/github/stars/woniuniuniu/dsh-media-desk?style=flat-square&color=111&label=Star"></a>
@@ -166,7 +166,14 @@
 
 ## 三步上手
 
-要求 DeepSeek Harness `0.2.1-rc.5` 及以上的 `0.2.x`，已在 `0.2.2-rc.1` 的桌面版和网页版上测过。
+**2.8.0** 已在 DeepSeek Harness 0.3.0-rc.2 的 Mac 桌面版和网页版验证。若升级后提示「未授权」，请确认插件已更新到 2.8.0，并完全退出再重启宿主。
+
+- 在顶栏的「助手模型」里，通过 DeepSeek 账号或官方 API 选择 **DeepSeek V4.1 Flash · 1214**。按 [12 月 14 日更新说明](https://api-docs.deepseek.com/zh-cn/updates/)，已经选了 `deepseek-flash` 就能用新版，原来的模型选择会保留。
+- 打开灵感，在「子灵感」中每行记一个想法。「新建平台版本」可一次勾选多个平台，各自成稿、排期和导出。勾选「同时生成文字稿」会逐篇使用模型额度。发布仍需手动操作。
+- 在「自带图片」中上传或替换封面、配图和分镜。重新成稿和新建平台版本会保留这些图片，跳过对应位置的生图请求。移除后才会恢复生成。
+- 设置 → 图片 API → 其他自定义，填入兼容服务的地址（到 `/v1` 或完整生图地址）、API Key 和模型名。支持直接返回图片及返回 `task_id` 后通过 `GET /tasks/{id}` 查询图片的服务。首次使用建议先试画一张，会消耗服务额度。
+- 在助手里输入 `读链接：` 加公开网址，可读取最多三个页面，正文会作为参考交给当前模型。请勿粘贴私人链接。
+- 慢速本地生图可在图片 API 的高级设置里先试单张 900 秒、每篇同时画 1 张。超时后由你决定是否重试。
 
 **1. 安装。** 打开 DeepSeek Harness 侧栏的「插件」，先打开实验性的索引功能：DSH `0.2.2` 及以上在「实验性插件」下启用「自定义插件索引」；`0.2.1` 系列里它叫「自定义插件市场」，在「实验性插件」旁的「更多」里。打开后页面会多出「已安装」和「发现」两个标签。
 
@@ -182,23 +189,23 @@ GitHub 直连不通时，换成这个 CDN 镜像，代价是它最多可能比�
 https://cdn.jsdelivr.net/gh/woniuniuniu/dsh-media-desk@main/index.json
 ```
 
-列表里会出现「自媒体工作台」，点安装即可。它装的就是同一个 npm 包 `dsh-media-desk`，索引只是省掉手输包名这一步。
+在列表找到「自媒体工作台」，确认是 **2.8.0** 后安装或更新。此版本由 GitHub 分发，直接输入 npm 包名可能装到旧版。
 
-不想加索引，也可以在「插件」→「添加插件」里输入包名 `dsh-media-desk` 点安装，或者用命令行。桌面版要先完全退出（⌘Q）再装，装好重新打开；网页版装好后重启 `dsh web`。终端里没有 `dsh` 的话，先在桌面版菜单里选「管理 dsh 命令」。
+也可以[下载 2.8.0 安装包](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.8.0/dsh-media-desk-2.8.0.tgz)，在下载目录打开终端。桌面版先完全退出应用，按所用版本任选一条执行，装好再重启。需要联网安装依赖。
 
 ```bash
-dsh plugin --profile desktop add dsh-media-desk
+dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
 ```bash
-dsh plugin --profile web add dsh-media-desk
+dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
-**2. 更新。** 有新版本时，插件页会显示可更新，点一下就行；用命令行装的重跑一次上面的命令。工作台自己也会查 npm 上的最新版本（每小时最多一次，只读版本号）：有新版本时顶栏出现 `↑ v新版本号` 的小提示，设置底部能看到当前版本，点提示去 npm 页面看升级命令。想离线安装的话，也可以到 [Releases](https://github.com/woniuniuniu/dsh-media-desk/releases/latest) 下载 `dsh-media-desk-*.tgz`，把包名换成 `"file:$PWD/dsh-media-desk-版本号.tgz"`。
+**2. 更新。** 在插件页刷新索引并点更新，或使用新版安装包。重启后在工作台设置底部核对版本号。工作台会读取项目索引中的版本号，读取失败时查询 npm。
 
 **3. 打开。** 侧栏会出现「自媒体工作台」。第一次看到的都是示例数据，方便你先看看每个页面长什么样；点右上角「示例数据 · 清空」，换成自己的。
 
-卸载时把 `add` 换成 `remove dsh-media-desk`。你的内容一直在 `~/.dsh/media-desk/`，不会跟着删。
+卸载时把 `add` 和它后面的安装地址一起换成 `remove dsh-media-desk`。你的内容一直在 `~/.dsh/media-desk/`，不会跟着删。
 
 <br>
 
@@ -212,7 +219,7 @@ dsh plugin --profile web add dsh-media-desk
 | **画封面、配图、分镜** | 自己的生图 API Key，或 DSH 已注册的订阅生图工具，在插件设置里选 | 脚本和分镜文案照常，封面变成纯文字版 |
 | **导入自己的账号**（可选） | 第三方服务 Monid，按次计费：小红书一个账号约 0.02 美元（一毛多），抖音、B 站、TikTok、Instagram、X 不到 1 美分 | 手动录数据，或贴内容提炼风格 |
 
-生图支持 OpenAI 兼容图片接口（`POST {接口地址}/images/generations`），也支持阿里云百炼：千问图像走同步接口，万相 2.5 及以下走异步任务接口。设置里预填了 OpenAI、xAI、火山方舟、智谱、硅基流动、阿里云百炼、百炼 Token Plan 和百炼万相（异步），也可以自定义。填好点「试画一张」就知道通没通。一次成稿默认 9 张图，数量可调；也可以在「一键成稿」前取消「生成图片」，这次只出文字版，之后仍能单张补画。密钥只存在本机的 `settings.json`，权限 600，不进内容数据，也不会发给文字模型。
+生图支持 OpenAI 兼容图片接口（`POST {接口地址}/images/generations`）、Gemini 原生接口（`POST {接口地址}/v1beta/models/{模型}:generateContent`；接口地址填 `https://generativelanguage.googleapis.com`，设置里的尺寸会换算成画幅比例）和阿里云百炼：千问图像走同步接口，万相 2.5 及以下走异步任务接口。设置里预填了 OpenAI、xAI、Gemini、火山方舟、智谱、硅基流动、阿里云百炼、百炼 Token Plan 和百炼万相（异步），也可以自定义。填好点「试画一张」就知道通没通。一次成稿默认 9 张图，数量可调；也可以在「一键成稿」前取消「生成图片」，这次只出文字版，之后仍能单张补画。密钥只存在本机的 `settings.json`，权限 600，不进内容数据，也不会发给文字模型。
 
 <br>
 
@@ -320,6 +327,17 @@ dsh plugin --profile web add dsh-media-desk
 - [ytzhangFTD（小虾米）](https://github.com/ytzhangFTD)：发现灵感的正文进了成稿工作区就看不到，并定位到是哪一处没有渲染（[#13](https://github.com/woniuniuniu/dsh-media-desk/issues/13)）
 - [giuliano1101](https://github.com/giuliano1101)：查出同一篇内容的数据会被重复计算（[#15](https://github.com/woniuniuniu/dsh-media-desk/issues/15)）、再次保存成稿会冲掉文件夹里手改的稿子（[#16](https://github.com/woniuniuniu/dsh-media-desk/issues/16)），还完整做了一版多账号、命令行与 MCP、版本历史的方案供参考（[#14](https://github.com/woniuniuniu/dsh-media-desk/pull/14)）
 - [wmaly13](https://github.com/wmaly13)：发现体裁的「脚本 / 文章」文字没有居中，还提出在一条灵感下面挂子灵感的想法（[#18](https://github.com/woniuniuniu/dsh-media-desk/issues/18)）
+
+### 社区贡献与反馈
+
+- [gcoulu](https://github.com/gcoulu), [mode365Dong](https://github.com/mode365Dong), [Logic-Leon](https://github.com/Logic-Leon), [hughieyang](https://github.com/hughieyang), [Yanverse](https://github.com/Yanverse), [Pompe11](https://github.com/Pompe11), [TJundx](https://github.com/TJundx)  分别在 Mac、Windows 和多版宿主复现工作台打不开，追到 403 和鉴权接口的变化。 [#27](https://github.com/woniuniuniu/dsh-media-desk/issues/27) · [#29](https://github.com/woniuniuniu/dsh-media-desk/issues/29) · [#31](https://github.com/woniuniuniu/dsh-media-desk/issues/31) · [#40](https://github.com/woniuniuniu/dsh-media-desk/issues/40)
+- [aipuaipu](https://github.com/aipuaipu), [YottaChiu](https://github.com/YottaChiu), [sealamla](https://github.com/sealamla), [python3603](https://github.com/python3603)  提出路由鉴权兼容补丁，指出 0.3 正式版的安装限制。 [#32](https://github.com/woniuniuniu/dsh-media-desk/pull/32) · [#34](https://github.com/woniuniuniu/dsh-media-desk/pull/34) · [#39](https://github.com/woniuniuniu/dsh-media-desk/pull/39) · [#38](https://github.com/woniuniuniu/dsh-media-desk/issues/38)
+- [ofri-peretz](https://github.com/ofri-peretz)  修复媒体读取中断可能导致宿主崩溃的问题。 [#35](https://github.com/woniuniuniu/dsh-media-desk/pull/35)
+- [sealamla](https://github.com/sealamla), [elon1122](https://github.com/elon1122)  改进网页正文提取、重复成稿保护和写盘失败恢复，补充无摘要新闻页的案例。 [#36](https://github.com/woniuniuniu/dsh-media-desk/pull/36)
+- [YZhuAndrew](https://github.com/YZhuAndrew), [JakeLi168](https://github.com/JakeLi168)  实测出本地生图的双重超时，定位透明主题透底的样式来源。 [#23](https://github.com/woniuniuniu/dsh-media-desk/issues/23) · [#24](https://github.com/woniuniuniu/dsh-media-desk/issues/24)
+- [cityrenew](https://github.com/cityrenew), [bescriptkiddie](https://github.com/bescriptkiddie)  提出多平台版本需求，探索助手引用、快捷指令与选段改写。 [#28](https://github.com/woniuniuniu/dsh-media-desk/issues/28) · [#20](https://github.com/woniuniuniu/dsh-media-desk/pull/20) · [#21](https://github.com/woniuniuniu/dsh-media-desk/pull/21)
+- [gianyao](https://github.com/gianyao), [areslp](https://github.com/areslp), [JujiuYey](https://github.com/JujiuYey), [acecloud123](https://github.com/acecloud123)  贡献 Gemini 原生生图接口，提出保留自有插图和更多生图服务的需求与建议。 [#26](https://github.com/woniuniuniu/dsh-media-desk/pull/26) · [#22](https://github.com/woniuniuniu/dsh-media-desk/issues/22) · [#30](https://github.com/woniuniuniu/dsh-media-desk/issues/30)
+- [penny24x7](https://github.com/penny24x7), [YjAdair](https://github.com/YjAdair), [Seramys](https://github.com/Seramys), [ohalo](https://github.com/ohalo)  补充 X 分享大图，探索 X 创作流程，提供插件检查方案和社区收录信息。 [#33](https://github.com/woniuniuniu/dsh-media-desk/pull/33) · [#17](https://github.com/woniuniuniu/dsh-media-desk/pull/17) · [#37](https://github.com/woniuniuniu/dsh-media-desk/pull/37) · [#25](https://github.com/woniuniuniu/dsh-media-desk/issues/25)
 
 欢迎大家继续[提 issue](https://github.com/woniuniuniu/dsh-media-desk/issues)，每一条都会认真看。
 

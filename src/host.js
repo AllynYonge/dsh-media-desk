@@ -1,19 +1,20 @@
 // dsh-media-desk host 半片：/media-desk/* 接口、文件服务和模型调用。
 import { createReadStream } from 'node:fs'
+import { pipeline } from 'node:stream'
 import { execFile } from 'node:child_process'
-import { stat, writeFile } from 'node:fs/promises'
+import { stat, writeFile, unlink } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assistantModelOverride, callModel, chatPrompts, defaultSelection, extractJson, modelInfo, modelStatus, setAssistantModel } from './ai.js'
+import { assistantModelOverride, callModel, chatPrompts, defaultSelection, extractJson, modelLabel, modelInfo, modelStatus, setAssistantModel } from './ai.js'
 import { defaultExportDir, resolveExportDir, saveProduction } from './export.js'
 import { harvest, harvestText } from './harvest.js'
-import { generateImage } from './images.js'
+import { generateImage, imageBuffer } from './images.js'
 import { generateToolImage, imageTool } from './image-tool.js'
 import { localIntent } from './intents.js'
 import { computeInsights, exportSkill, proposeRules } from './learn.js'
 import { createMonidRunner, fetchAccount, importPosts, monidStatus, postsToMaterial, resolveAccount, saveCovers } from './monid.js'
 import { applyOps, newId } from './ops.js'
-import { applyRevision, Producer } from './produce.js'
+import { applyRevision, Producer, setOriginal } from './produce.js'
 import { publicSettings, Settings, imageReady } from './settings.js'
 import { normalizeStyle, referenceExcerpt, stylePrompts } from './style.js'
 import { dshHome, Store } from './store.js'
@@ -24,6 +25,12 @@ import { createVersionCheck } from './version.js'
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets')
 const MAX_JSON = 4_000_000
 const MAX_UPLOAD = 250_000_000
+// 浏览器合成的视频封面：正常只有几百 KB，超过这个数就是别的东西
+const MAX_COVER = 12_000_000
+// 一次批量操作最多这么多条（清空示例、导入 CSV 都在一条之内）
+const MAX_OPS = 500
+// 一句话说清的改稿请求，正常不会超过这个长度
+const MAX_CHAT_CHARS = 20_000
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' }
 const UPLOAD_EXT = Object.fromEntries(Object.entries(MIME).filter(([ext]) => ext !== '.jpeg').map(([ext, type]) => [type, ext]))
 
@@ -56,7 +63,7 @@ async function readJson(req) {
 }
 
 /** 支持 Range，视频才能正常拖动和循环。 */
-async function sendFile(req, res, file) {
+export async function sendFile(req, res, file) {
   const type = MIME[extname(file).toLowerCase()]
   if (!type) return json(res, 404, { error: tr('不支持的文件类型') })
   let info
@@ -81,12 +88,13 @@ async function sendFile(req, res, file) {
     res.statusCode = 206
     res.setHeader('content-range', `bytes ${start}-${end}/${info.size}`)
     res.setHeader('content-length', end - start + 1)
-    return createReadStream(file, { start, end }).pipe(res)
+    if (req.method === 'HEAD') return res.end()
+    return pipeline(createReadStream(file, { start, end }), res, () => {})
   }
   res.statusCode = 200
   res.setHeader('content-length', info.size)
   if (req.method === 'HEAD') return res.end()
-  return createReadStream(file).pipe(res)
+  return pipeline(createReadStream(file), res, () => {})
 }
 
 function engineLabel(ctx) {
@@ -100,19 +108,55 @@ function outageNotice(ctx, wasDown, fallback) {
   return modelInfo(ctx) ? tr('模型暂时用不了，{fallback}。可以到设置里检查账号或密钥。', { fallback }) : tr('当前没有连接模型，{fallback}。', { fallback })
 }
 
+/** 助手消息里带的链接：最多读三条，读到的正文当素材，读不到就算了。 */
+const CHAT_LINK_LIMIT = 3
+const CHAT_LINK_CHARS = 8000
+// 贴进来的内容本身够长时，链接正文只是补充，不值得让助手等十几秒
+const LONG_PASTE_CHARS = 400
+
+function linksIn(message) {
+  const found = String(message).match(/https?:\/\/[^\s<>"'）)】]+/gi) ?? []
+  return [...new Set(found)].slice(0, CHAT_LINK_LIMIT)
+}
+
+/**
+ * 用户把链接丢给助手时，先把正文读回来。
+ * 没有这一步，模型只看得见一个网址，只能说「我读不到」。
+ * 几条链接并发读，慢的站点不会一条条拖时间。
+ * @param {string[]} links - 消息里的链接。
+ * @returns {Promise<{url: string, title: string|null, text: string, error?: string}[]>} 每条链接的读取结果。
+ */
+async function readLinks(links) {
+  return Promise.all(links.map(async (url) => {
+    try {
+      const page = await harvestText(url)
+      if (page.text.length < 40) return { url, title: page.title, text: '', error: tr('页面上没有可读的正文，可能需要登录') }
+      return { url, title: page.title, text: page.text.slice(0, CHAT_LINK_CHARS) }
+    } catch (err) {
+      return { url, title: null, text: '', error: err.message }
+    }
+  }))
+}
+
 async function chatTurn(ctx, store, desk, body) {
   const message = String(body.message || '').trim()
   if (!message) throw Object.assign(new Error(tr('消息为空')), { status: 400 })
+  if (message.length > MAX_CHAT_CHARS) throw Object.assign(new Error(tr('这条消息太长了，分几次说会更好', {})), { status: 400 })
   const focusId = typeof body.focusId === 'string' ? body.focusId : undefined
   const state = await store.read()
   const snapshot = JSON.parse(JSON.stringify(state))
+  // 显式要求读链接才联网，不访问普通消息或引用材料里的网址。
+  const links = /^(?:读链接|read links?)[:：\s]/i.test(message) ? linksIn(message) : []
+  // 粘贴一整篇文章时里面常带链接：那不是「帮我读这篇」，读了只会白等十几秒
+  const pasted = body.pasted === true || message.length > LONG_PASTE_CHARS
+  const pages = links.length && !pasted ? await readLinks(links) : []
   let plan
   let engine = 'local'
   let notice = null
   const wasDown = modelStatus.ok === false
   try {
     const history = snapshot.chat.filter(row => (row.itemId ?? null) === (focusId ?? null))
-    const { system, user } = chatPrompts(snapshot, message, { focusId, history })
+    const { system, user } = chatPrompts(snapshot, message, { focusId, history, pages })
     const editing = snapshot.items.find(row => row.id === focusId)?.production?.status === 'done'
     const { text, model } = await callModel(ctx, { system, user, maxTokens: editing ? 8000 : 2000, light: true, signal: AbortSignal.timeout(editing ? 240_000 : 90_000) })
     engine = model
@@ -241,9 +285,14 @@ async function importAccountRoute(ctx, store, desk, body) {
 
 async function addFromUrl(ctx, store, body) {
   const url = String(body.url || '').trim()
-  const info = await harvest(url)
+  const info = await harvest(url, fetch, { article: true })
+  const article = info.text.length >= 80 ? info.text : ''
+  const note = String(body.note || '').trim()
+  const summary = note || info.description || ''
   const op = {
-    op: 'add_item', kind: 'web', title: body.title || info.title || url, body: body.note || info.description || '', url: info.url, source: info.siteName, tags: Array.isArray(body.tags) ? body.tags : [],
+    op: 'add_item', kind: 'web', title: body.title || info.title || url,
+    body: article ? [summary, article].filter(Boolean).join('\n\n') : summary,
+    url: info.url, source: info.siteName, tags: Array.isArray(body.tags) ? body.tags : [],
     media: info.image ? { src: info.image } : null,
   }
   return store.mutate(tr('收藏《{title}》', { title: op.title.slice(0, 12) }), (draft) => {
@@ -287,12 +336,12 @@ async function route(ctx, store, desk, req, res) {
 
   if ((method === 'GET' || method === 'HEAD') && path.startsWith('assets/')) {
     const name = path.slice('assets/'.length)
-    if (!/^[\w.-]+$/.test(name)) return json(res, 400, { error: tr('路径无效') })
+    if (!/^[\w.-]+$/.test(name) || name.includes('..')) return json(res, 400, { error: tr('路径无效') })
     return sendFile(req, res, join(ASSETS_DIR, name))
   }
   if ((method === 'GET' || method === 'HEAD') && path.startsWith('files/')) {
     const name = path.slice('files/'.length)
-    if (!/^[\w.-]+$/.test(name)) return json(res, 400, { error: tr('路径无效') })
+    if (!/^[\w.-]+$/.test(name) || name.includes('..')) return json(res, 400, { error: tr('路径无效') })
     await store.read()
     return sendFile(req, res, join(store.filesDir, name))
   }
@@ -318,7 +367,7 @@ async function route(ctx, store, desk, req, res) {
       const providers = llm ? await llm.listProviders() : []
       const settled = await Promise.allSettled(providers.map(async p => ({
         provider: p.id, name: p.name,
-        models: (await llm.listModels(p.id)).map(m => ({ id: m.id, name: m.name || m.id })),
+        models: (await llm.listModels(p.id)).map(m => ({ id: m.id, name: modelLabel(p.id, m.id, m.name) })),
       })))
       return json(res, 200, {
         providers: settled.filter(r => r.status === 'fulfilled').map(r => r.value).filter(p => p.models.length),
@@ -338,15 +387,43 @@ async function route(ctx, store, desk, req, res) {
   if (site && site !== 'same-origin' && site !== 'none') return json(res, 403, { error: tr('拒绝跨站请求') })
 
   if (path === 'upload') return handleUpload(req, store, res)
+  if (path === 'produce/image') {
+    const id = url.searchParams.get('id')
+    const target = url.searchParams.get('target') ?? ''
+    const remove = url.searchParams.get('remove') === '1'
+    let file, src
+    if (!remove) {
+      const buffer = await readBuffer(req, 40_000_000)
+      let ext
+      try { ext = imageBuffer(buffer).ext } catch (error) { throw Object.assign(error, { status: 415 }) }
+      const name = `${newId('u')}${ext}`
+      await store.read()
+      file = join(store.filesDir, name)
+      await writeFile(file, buffer, { flag: 'wx' })
+      src = `media-desk/files/${name}`
+    }
+    try {
+      await store.mutate(tr('自带图片'), draft => {
+        if (desk.producer.isRunning(id) || desk.producer.anyAssetActive(id)) throw Object.assign(new Error(tr('请先等待当前图片任务结束')), { status: 409 })
+        setOriginal(draft.items.find(row => row.id === id), target, src)
+        return draft
+      })
+    } catch (error) {
+      if (file) await unlink(file).catch(() => {})
+      throw error
+    }
+    return json(res, 200, { state: await store.read(), canUndo: store.undo.length > 0 })
+  }
   const body = await readJson(req)
   switch (path) {
     case 'ops': {
+      if (!Array.isArray(body.ops) || body.ops.length > MAX_OPS) return json(res, 400, { error: tr('一次最多 {n} 个操作', { n: MAX_OPS }) })
       const label = typeof body.label === 'string' ? body.label : tr('操作')
       const result = await store.mutate(label, (draft) => {
         const applied = applyOps(draft, body.ops)
         return { ...applied, state: draft }
       }, { undoable: body.undoable !== false })
-      return json(res, 200, result)
+      return json(res, 200, { ...result, canUndo: store.undo.length > 0 })
     }
     case 'undo': {
       const label = await store.undoLast()
@@ -377,6 +454,8 @@ async function route(ctx, store, desk, req, res) {
       const match = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(body.videoCover ?? '')
       const videoCover = match ? Buffer.from(match[1], 'base64') : null
       if (videoCover && !(videoCover[0] === 0xff && videoCover[1] === 0xd8)) return json(res, 400, { error: tr('封面不是有效的图片') })
+      // 浏览器合成的封面撑死几 MB，太大的不是封面
+      if (videoCover && videoCover.length > MAX_COVER) return json(res, 400, { error: tr('封面太大了') })
       const saved = await saveProduction(item.production, { filesDir: store.filesDir, exportDir: resolveExportDir(settings.exportDir), videoCover })
       const next = await store.mutate('保存成稿', (draft) => {
         const target = draft.items.find(row => row.id === body.id)
@@ -445,17 +524,16 @@ async function route(ctx, store, desk, req, res) {
   }
 }
 
-/**
- * Web 服务不会替插件路由鉴权，所以每个请求都要自己走一遍 Host/Origin 和登录凭证检查。
- * 拿不到鉴权服务时一律拒绝。
- * @param {object} ctx - Cordis 上下文。
- * @param {{headers: object}} req - HTTP 请求。
- * @returns {number|undefined} 拒绝时的状态码；可以继续时为 undefined。
- */
-export function requestRejection(ctx, req) {
+// 旧版自行检查请求头。新版由 required 路由先检查来源和凭据，再传入已认证的 peer。
+// 不重复调用 admit，避免二次消费凭据或依赖宿主内部的 authentication 服务。
+export function requestRejection(ctx, req, peer) {
   const connection = ctx.get('connection')
-  if (typeof connection?.requestRejection !== 'function') return 403
-  return connection.requestRejection({ headers: req.headers })
+  if (!connection) return 403
+  if (typeof connection.requestRejection === 'function') {
+    return connection.requestRejection({ headers: req.headers })
+  }
+  if (!peer) return 403
+  if (peer.signal?.aborted) return 401
 }
 
 export const name = 'dsh-media-desk'
@@ -473,24 +551,29 @@ export default {
     const monid = createMonidRunner()
     const desk = { settings, producer, monid, versionCheck: createVersionCheck() }
     // 启动时恢复用户在工作台里选过的助手模型
-    settings.read().then(saved => setAssistantModel(saved.assistant)).catch(() => {})
+    const initialized = settings.read().then(saved => setAssistantModel(saved.assistant)).catch(() => setAssistantModel(null))
     ctx.effect(() => ctx.webServer.register({
       kind: 'prefix',
       path: '/media-desk',
-      handler: async (req, res) => {
+      // 新版宿主按这个声明在进 handler 前做来源和登录检查；旧宿主不认这个字段
+      auth: 'required',
+      handler: async (req, res, peer) => {
         try {
-          const rejection = requestRejection(ctx, req)
+          const rejection = requestRejection(ctx, req, peer)
           if (rejection) {
             json(res, rejection, { error: tr('未授权') })
             return
           }
+          await initialized
           await withLang(req.headers['x-media-desk-lang'], () => route(ctx, store, desk, req, res))
         } catch (err) {
           if (res.headersSent) {
             res.end()
             return
           }
-          json(res, err.status || 500, { error: err.message })
+          if (!err.status || err.status >= 500) console.warn('[dsh-media-desk]', req.method, req.url, err)
+          // 500 是工作台自己出问题，别把磁盘路径这类内部细节甩给界面
+          json(res, err.status || 500, { error: err.status ? err.message : tr('工作台出错了，稍后再试；细节在日志里') })
         }
       },
     }), 'dsh-media-desk: /media-desk routes')

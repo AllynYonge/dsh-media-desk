@@ -65,7 +65,8 @@ export async function loadDesk() {
 export async function dispatchOps(ops, { label = t('操作'), undoable = true, silent = false } = {}) {
   try {
     const data = await request('ops', { ops, label, undoable })
-    setDesk({ state: data.state, canUndo: undoable || snapshot.canUndo })
+    // 以 Host 的撤销栈为准：这一步什么都没改的话，撤销按钮不该亮起来
+    setDesk({ state: data.state, canUndo: data.canUndo ?? (undoable || snapshot.canUndo) })
     if (data.errors?.length) toast(data.errors[0], { error: true })
     else if (!silent && data.receipts?.[0]) toast(data.receipts[0].text, { undo: undoable })
     return data
@@ -98,6 +99,7 @@ export async function runProduce(id, { withImages } = {}) {
   try {
     const data = await request('produce', { id, ...(typeof withImages === 'boolean' ? { withImages } : {}) })
     setDesk({ state: data.state })
+    return data.started
   } catch (err) {
     report(err)
   }
@@ -125,15 +127,17 @@ function mergeProduction(id, production, status) {
 }
 
 /** 轮询进度，返回停止函数。 */
-export function watchProduction(id) {
+export function watchProduction(id, background = false) {
+  const deadline = Date.now() + 15 * 60_000
   let stopped = false
   const tick = async () => {
-    while (!stopped) {
+    while (!stopped && (!background || Date.now() < deadline)) {
       try {
         const data = await request(`production?id=${encodeURIComponent(id)}`)
         if (stopped) return
         setDesk(s => ({ live: { ...s.live, [id]: data.live } }))
         if (data.production) mergeProduction(id, data.production, data.status)
+        if (background && !data.live?.running) return
       } catch {
         // 连接抖动时下一轮再试
       }
@@ -198,7 +202,7 @@ function runActions(actions) {
   }
 }
 
-export async function sendChat(text) {
+export async function sendChat(text, { pasted = false } = {}) {
   const { chatQuote: quote, focusId } = snapshot
   // 选中的段落或某一镜，随消息一起交给模型
   const message = quote ? (quote.text ? t('关于{label}「{quote}」：{text}', { label: quote.label, quote: quote.text, text }) : t('关于{label}：{text}', { label: quote.label, text })) : text
@@ -208,7 +212,7 @@ export async function sendChat(text) {
     state: { ...s.state, chat: [...s.state.chat, { id: `tmp_${Date.now()}`, role: 'user', text: message, itemId: focusId ?? undefined }] },
   }))
   try {
-    const data = await request('chat', { message, focusId: focusId ?? undefined })
+    const data = await request('chat', { message, focusId: focusId ?? undefined, pasted })
     setDesk({ state: data.state, canUndo: true, modelOk: data.modelOk, modelError: data.modelError })
     runActions(data.actions || [])
   } catch (err) {
@@ -223,7 +227,7 @@ export async function saveProduced(id) {
   try {
     const production = snapshot.state.items.find(row => row.id === id)?.production
     // 视频封面在浏览器里合成，一起存进文件夹
-    const videoCover = await coverDataUrl({ src: production.cover?.src, text: production.coverText || production.title }).catch(() => undefined)
+    const videoCover = production.cover?.original ? undefined : await coverDataUrl({ src: production.cover?.src, text: production.coverText || production.title }).catch(() => undefined)
     const data = await request('produce/save', { id, videoCover })
     setDesk({ state: data.state })
     toast(data.backups?.length ? t('已保存到 {path}。你在文件夹里改过的稿子另存成了 {names}', { path: data.path, names: data.backups.join(lang() === 'en' ? ', ' : '、') }) : t('已保存到 {path}', { path: data.path }))
