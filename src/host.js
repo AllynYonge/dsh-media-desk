@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 import { stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assistantModelOverride, callModel, chatPrompts, defaultSelection, extractJson, modelInfo, modelStatus, setAssistantModel } from './ai.js'
+import { assistantModelOverride, callModel, chatPrompts, defaultSelection, extractJson, modelLabel, modelInfo, modelStatus, setAssistantModel } from './ai.js'
 import { defaultExportDir, resolveExportDir, saveProduction } from './export.js'
 import { harvest, harvestText } from './harvest.js'
 import { generateImage } from './images.js'
@@ -88,6 +88,7 @@ export async function sendFile(req, res, file) {
     res.statusCode = 206
     res.setHeader('content-range', `bytes ${start}-${end}/${info.size}`)
     res.setHeader('content-length', end - start + 1)
+    if (req.method === 'HEAD') return res.end()
     return pipeline(createReadStream(file, { start, end }), res, () => {})
   }
   res.statusCode = 200
@@ -144,7 +145,8 @@ async function chatTurn(ctx, store, desk, body) {
   const focusId = typeof body.focusId === 'string' ? body.focusId : undefined
   const state = await store.read()
   const snapshot = JSON.parse(JSON.stringify(state))
-  const links = linksIn(message)
+  // 显式要求读链接才联网，不访问普通消息或引用材料里的网址。
+  const links = /^(?:读链接|read links?)[:：\s]/i.test(message) ? linksIn(message) : []
   // 粘贴一整篇文章时里面常带链接：那不是「帮我读这篇」，读了只会白等十几秒
   const pasted = body.pasted === true || message.length > LONG_PASTE_CHARS
   const pages = links.length && !pasted ? await readLinks(links) : []
@@ -283,15 +285,8 @@ async function importAccountRoute(ctx, store, desk, body) {
 
 async function addFromUrl(ctx, store, body) {
   const url = String(body.url || '').trim()
-  const info = await harvest(url)
-  // 顺手把正文也抓下来：只存一句简介的话，之后成稿和助手都拿不到文章内容
-  let article = ''
-  try {
-    const { text } = await harvestText(url)
-    if (text.length >= 80) article = text
-  } catch {
-    // 抓不到正文不影响收藏，标题和简介已经够了
-  }
+  const info = await harvest(url, fetch, { article: true })
+  const article = info.text.length >= 80 ? info.text : ''
   const note = String(body.note || '').trim()
   const summary = note || info.description || ''
   const op = {
@@ -372,7 +367,7 @@ async function route(ctx, store, desk, req, res) {
       const providers = llm ? await llm.listProviders() : []
       const settled = await Promise.allSettled(providers.map(async p => ({
         provider: p.id, name: p.name,
-        models: (await llm.listModels(p.id)).map(m => ({ id: m.id, name: m.name || m.id })),
+        models: (await llm.listModels(p.id)).map(m => ({ id: m.id, name: modelLabel(p.id, m.id, m.name) })),
       })))
       return json(res, 200, {
         providers: settled.filter(r => r.status === 'fulfilled').map(r => r.value).filter(p => p.models.length),
@@ -502,21 +497,16 @@ async function route(ctx, store, desk, req, res) {
   }
 }
 
-/**
- * Web 服务不会替插件路由鉴权，所以每个请求都要自己走一遍 Host/Origin 和登录凭证检查。
- * DSH 0.3 起 connection 删掉了 requestRejection，改成在路由准入阶段统一判定：
- * 拿不到旧接口就交给宿主（路由声明 auth: 'required'），不要在这里再判一次 403。
- * @param {object} ctx - Cordis 上下文。
- * @param {{headers: object}} req - HTTP 请求。
- * @returns {number|undefined} 拒绝时的状态码；可以继续时为 undefined。
- */
-export function requestRejection(ctx, req) {
+// 旧版自行检查请求头。新版由 required 路由先检查来源和凭据，再传入已认证的 peer。
+// 不重复调用 admit，避免二次消费凭据或依赖宿主内部的 authentication 服务。
+export function requestRejection(ctx, req, peer) {
   const connection = ctx.get('connection')
-  // 连 connection 都没有：宿主没给鉴权服务，谨慎起见仍然拒绝
-  if (connection === undefined) return 403
-  // 新版宿主没有旧接口，准入已由 webServer 的 auth 做完
-  if (typeof connection.requestRejection !== 'function') return undefined
-  return connection.requestRejection({ headers: req.headers })
+  if (!connection) return 403
+  if (typeof connection.requestRejection === 'function') {
+    return connection.requestRejection({ headers: req.headers })
+  }
+  if (!peer) return 403
+  if (peer.signal?.aborted) return 401
 }
 
 export const name = 'dsh-media-desk'
@@ -534,19 +524,20 @@ export default {
     const monid = createMonidRunner()
     const desk = { settings, producer, monid, versionCheck: createVersionCheck() }
     // 启动时恢复用户在工作台里选过的助手模型
-    settings.read().then(saved => setAssistantModel(saved.assistant)).catch(() => {})
+    const initialized = settings.read().then(saved => setAssistantModel(saved.assistant)).catch(() => setAssistantModel(null))
     ctx.effect(() => ctx.webServer.register({
       kind: 'prefix',
       path: '/media-desk',
       // 新版宿主按这个声明在进 handler 前做来源和登录检查；旧宿主不认这个字段
       auth: 'required',
-      handler: async (req, res) => {
+      handler: async (req, res, peer) => {
         try {
-          const rejection = requestRejection(ctx, req)
+          const rejection = requestRejection(ctx, req, peer)
           if (rejection) {
             json(res, rejection, { error: tr('未授权') })
             return
           }
+          await initialized
           await withLang(req.headers['x-media-desk-lang'], () => route(ctx, store, desk, req, res))
         } catch (err) {
           if (res.headersSent) {

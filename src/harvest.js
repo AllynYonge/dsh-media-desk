@@ -94,7 +94,7 @@ async function readHtml(raw, fetchImpl) {
   while (size < MAX_BYTES) {
     const { done, value } = await reader.read()
     if (done) break
-    chunks.push(value)
+    chunks.push(value.subarray(0, MAX_BYTES - size))
     size += value.length
   }
   if (size >= MAX_BYTES) truncated = true
@@ -122,25 +122,12 @@ function stripNoise(html) {
  * @returns {string|null} 内部 HTML；标签没配平（页面被截断）时返回 null。
  */
 function innerBlock(html, start, tag) {
-  const open = new RegExp(`<${tag}\\b`, 'gi')
-  const close = new RegExp(`</${tag}\\s*>`, 'gi')
-  open.lastIndex = start + 1
+  const tokens = new RegExp(`<(/?)${tag}\\b`, 'gi')
+  tokens.lastIndex = start + 1
   let depth = 1
-  let at = start + 1
-  while (depth > 0) {
-    open.lastIndex = at
-    close.lastIndex = at
-    const nextOpen = open.exec(html)
-    const nextClose = close.exec(html)
-    if (!nextClose) return null
-    if (nextOpen && nextOpen.index < nextClose.index) {
-      depth += 1
-      at = nextOpen.index + 1
-    } else {
-      depth -= 1
-      if (depth === 0) return html.slice(start, nextClose.index)
-      at = nextClose.index + 1
-    }
+  for (let token; (token = tokens.exec(html));) {
+    depth += token[1] ? -1 : 1
+    if (depth === 0) return html.slice(start, token.index)
   }
   return null
 }
@@ -204,11 +191,15 @@ function htmlLines(html) {
 export async function harvestText(raw, fetchImpl = fetch) {
   const { html, url, truncated } = await readHtml(raw, fetchImpl)
   const title = meta(html, ['og:title']) ?? decodeEntities(/<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] ?? '')
+  return { url: url.toString(), title: title || null, text: extractText(html), truncated }
+}
+
+function extractText(html) {
   const content = pickContent(html)
   let text = content ? htmlLines(content).join('\n') : ''
   // 主内容容器没命中或是空的，退回整页
   if (text.length < 80) text = htmlLines(html).join('\n')
-  return { url: url.toString(), title: title || null, text: text.slice(0, MAX_TEXT_CHARS), truncated }
+  return text.slice(0, MAX_TEXT_CHARS)
 }
 
 /**
@@ -217,7 +208,7 @@ export async function harvestText(raw, fetchImpl = fetch) {
  * @param {typeof fetch} [fetchImpl] - 便于测试替换。
  * @returns {Promise<{url: string, title: string|null, description: string|null, image: string|null, siteName: string|null, followers: number|null}>} 页面信息。
  */
-export async function harvest(raw, fetchImpl = fetch) {
+export async function harvest(raw, fetchImpl = fetch, { article = false } = {}) {
   const { html, url } = await readHtml(raw, fetchImpl)
   const title = meta(html, ['og:title', 'twitter:title']) ?? decodeEntities(/<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] ?? '')
   const description = meta(html, ['og:description', 'description', 'twitter:description'])
@@ -231,5 +222,5 @@ export async function harvest(raw, fetchImpl = fetch) {
     }
   }
   const siteName = meta(html, ['og:site_name']) ?? url.hostname.replace(/^www\./, '')
-  return { url: url.toString(), title: title || null, description, image, siteName, followers: followerHint(`${description ?? ''} ${html.slice(0, 200000).replace(/<[^>]+>/g, ' ')}`) }
+  return { url: url.toString(), title: title || null, description, image, siteName, ...(article ? { text: extractText(html) } : {}), followers: followerHint(`${description ?? ''} ${html.slice(0, 200000).replace(/<[^>]+>/g, ' ')}`) }
 }

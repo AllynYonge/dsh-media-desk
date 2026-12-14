@@ -38,7 +38,7 @@ export function SettingsDialog() {
   React.useEffect(() => {
     if (!open || !settings) return
     const { image } = settings
-    setForm({ source: image.source ?? 'http', protocol: image.protocol ?? 'openai', language: settings.language ?? 'auto', baseUrl: image.baseUrl, model: image.model, apiKey: '', size: image.size, quality: image.quality, toolSize: image.toolSize ?? '1536x1024', toolQuality: image.toolQuality ?? '', extra: image.extra, exportDir: settings.exportDir ?? '', generateImages: settings.generateImages !== false, imageCount: settings.imageCount, shotCount: settings.shotCount })
+    setForm({ timeoutSeconds: image.timeoutSeconds ?? 300, concurrency: image.concurrency ?? 3, source: image.source ?? 'http', protocol: image.protocol ?? 'openai', language: settings.language ?? 'auto', baseUrl: image.baseUrl, model: image.model, apiKey: '', size: image.size, quality: image.quality, toolSize: image.toolSize ?? '1536x1024', toolQuality: image.toolQuality ?? '', extra: image.extra, exportDir: settings.exportDir ?? '', generateImages: settings.generateImages !== false, imageCount: settings.imageCount, shotCount: settings.shotCount })
     setSample(null)
   }, [open, settings])
   if (!open || !form) return null
@@ -46,7 +46,7 @@ export function SettingsDialog() {
   const set = (key, value) => setForm(f => ({ ...f, [key]: value }))
   const payload = () => ({
     language: form.language,
-    image: { source: form.source, protocol: form.protocol, baseUrl: form.baseUrl, model: form.model, apiKey: form.apiKey, size: form.size, quality: form.quality, toolSize: form.toolSize, toolQuality: form.toolQuality, extra: form.extra },
+    image: { timeoutSeconds: Number(form.timeoutSeconds), concurrency: Number(form.concurrency), source: form.source, protocol: form.protocol, baseUrl: form.baseUrl, model: form.model, apiKey: form.apiKey, size: form.size, quality: form.quality, toolSize: form.toolSize, toolQuality: form.toolQuality, extra: form.extra },
     exportDir: form.exportDir, generateImages: form.generateImages, imageCount: Number(form.imageCount), shotCount: Number(form.shotCount),
   })
   const activePreset = PRESETS.find(p => p.baseUrl && p.baseUrl === form.baseUrl && (p.protocol ?? 'openai') === form.protocol)?.id ?? (form.baseUrl ? 'custom' : null)
@@ -142,6 +142,10 @@ export function SettingsDialog() {
                   <label className="md-field"><span>{t('质量')}</span><input value={form.quality} onChange={e => set('quality', e.target.value)} placeholder="low / medium / high" /></label>
                 </div>
               )}
+              <div className="md-field-row">
+                <label className="md-field"><span>{t('单张超时（秒）')}</span><input type="number" required min="30" max="3600" value={form.timeoutSeconds} onChange={e => set('timeoutSeconds', e.target.value)} /></label>
+                <label className="md-field"><span>{t('每篇同时画几张')}</span><input type="number" required min="1" max="6" value={form.concurrency} onChange={e => set('concurrency', e.target.value)} /></label>
+              </div>
               <label className="md-field">
                 <span>{t('附加参数（JSON）')}</span>
                 <input value={form.extra} onChange={e => set('extra', e.target.value)} placeholder={form.protocol === 'wan' ? '{"negative_prompt":"人物","prompt_extend":false}' : form.protocol === 'bailian' ? '{"prompt_extend":false,"watermark":false}' : '{"output_format":"jpeg"}'} />

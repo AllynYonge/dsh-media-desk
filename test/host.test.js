@@ -173,10 +173,15 @@ test('requestRejection 没有鉴权服务时拒绝，有服务时听它的', () 
   assert.equal(seen.headers, req.headers)
 })
 
-test('requestRejection 在 0.3 宿主（没有 requestRejection）上放行，交给路由 auth', () => {
+test('新版只接受宿主已认证的 peer，凭据失效或缺失时拒绝', () => {
   const req = { headers: { cookie: 'x' } }
-  // 0.3 起 connection 只有 admit/authentication，准入在 webServer 路由层完成
-  assert.equal(requestRejection({ get: () => ({ admit: () => ({ rejection: 401 }) }) }, req), undefined)
+  const ctx = { get: () => ({ admit: () => assert.fail('不要二次鉴权') }) }
+  const controller = new AbortController()
+  const peer = { signal: controller.signal }
+  assert.equal(requestRejection(ctx, req), 403)
+  assert.equal(requestRejection(ctx, req, peer), undefined)
+  controller.abort()
+  assert.equal(requestRejection(ctx, req, peer), 401)
 })
 
 test('exportSkill 不导出示例规则和示例人物', async () => {
@@ -1137,6 +1142,7 @@ test('单张重画：能取消，成稿期间重复点不会重复画', async ()
   const callText = async ({ system }) => (isPlan(system) ? { text: PLAN, model: 'deepseek' } : { text: '# 标题\n\n## 第一节\n正文', model: 'deepseek' })
   const generate = async (_image, _prompt, { signal } = {}) => {
     draws += 1
+    if (draws <= 4) return { buffer: PNG, ext: '.png' }
     await new Promise((resolve, reject) => {
       release = resolve
       signal?.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })
@@ -1152,10 +1158,13 @@ test('单张重画：能取消，成稿期间重复点不会重复画', async ()
     const first = producer.regenerate('seed_2', 'cover')
     const second = producer.regenerate('seed_2', 'cover')
     await Promise.all([first, second])
-    // 先把卡住的那张放行
-    release?.()
+    for (let i = 0; i < 100 && !release; i++) await new Promise(r => setTimeout(r, 5))
+    assert.ok(release)
+    await producer.cancel('seed_2')
+    release()
     await new Promise(r => setTimeout(r, 20))
     assert.equal(draws, before + 1, '同一张同时只该画一次')
+    assert.equal(producer.anyAssetActive('seed_2'), false)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -1191,12 +1200,15 @@ test('Store：state.json 坏了不卡死，自动从上一份快照恢复并留�
     await store.read()
     await store.mutate('加一条', (s) => { applyOps(s, [{ op: 'add_item', title: '恢复后应该在' }]); return s })
     const { readFile, writeFile, readdir } = await import('node:fs/promises')
+    await store.mutate('另一条', s => applyOps(s, [{ op: 'add_item', title: '最新' }]))
     // 磁盘上现在有一份 state.json 和一份 .bak（上一次写入前的）
     await writeFile(join(dir, 'state.json'), '{"items": [坏掉的')
     const fresh = new Store(dir)
     const state = await fresh.read()
     // 能读，不清空：从 .bak 里捡回了上一份能读的状态
     assert.ok(Array.isArray(state.items) && state.items.length > 0, '应该从快照恢复出一份能用的状态')
+    assert.equal(state.items[0].title, '恢复后应该在')
+    assert.equal(JSON.parse(await readFile(join(dir, 'state.json.bak'), 'utf8')).items[0].title, '恢复后应该在')
     // 坏文件留了现场
     const files = await readdir(dir)
     assert.ok(files.some(name => name.startsWith('state.json.corrupt-')), '坏文件应该留档')
@@ -1348,5 +1360,90 @@ test('sendFile: 读文件中途出错不会让进程崩溃，响应被销毁', a
     assert.equal(res.destroyed, true)
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('1214 显示官方版本，调用沿用滚动 ID，第三方路由不改名', async () => {
+  const { modelLabel, callModel, setAssistantModel } = await import('../src/ai.js')
+  assert.match(modelLabel('deepseek-account', 'deepseek-flash'), /1214/)
+  assert.equal(modelLabel('custom', 'deepseek-flash', 'Pinned'), 'Pinned')
+  const route = { provider: 'deepseek-official', model: 'deepseek-flash' }
+  const llm = {
+    async prepareCall(config) {
+      assert.deepEqual(config, { ...route, maxTokens: 4000 })
+      return { config, async *stream(req) {
+        assert.equal(req.model, 'deepseek-flash')
+        yield { type: 'text-delta', text: 'ok' }
+      } }
+    },
+  }
+  const ctx = { get: key => key === 'llm' ? llm : { currentSelection: () => route } }
+  try {
+    for (const choice of [null, route]) {
+      setAssistantModel(choice)
+      const result = await callModel(ctx, { system: 'test', user: 'test' })
+      assert.match(result.model, /1214/)
+      assert.equal(result.text, 'ok')
+    }
+  } finally { setAssistantModel(null) }
+})
+
+test('子灵感按行保存，平台副本继承素材但不覆盖成稿、排期或导出目录', () => {
+  const state = seed()
+  const item = state.items[0]
+  const subIdeas = '轻音乐\n淡出'
+  item.production = { article: '原稿', savedPath: '/original' }
+  const { errors } = applyOps(state, [
+    { op: 'update_item', id: item.id, subIdeas, platform: '小红书' },
+    { op: 'platform_copy', id: item.id, platform: 'YouTube' },
+  ])
+  assert.deepEqual(errors, [])
+  const copy = state.items[0]
+  assert.notEqual(copy.id, item.id)
+  assert.equal(copy.subIdeas, subIdeas)
+  assert.equal(copy.production, undefined)
+  assert.equal(copy.scheduledAt, undefined)
+  assert.equal(item.production.article, '原稿')
+  for (const p of [planPrompts(state, copy, {}), articlePrompts(state, copy, '')]) {
+    assert.match(p.user, /YouTube/)
+    assert.match(p.user, /淡出/)
+  }
+  applyOps(state, [{ op: 'update_item', id: copy.id, subIdeas: '' }])
+  assert.equal(copy.subIdeas, '')
+  assert.equal(item.subIdeas, subIdeas)
+  assert.equal(applyOps(state, [{ op: 'platform_copy', id: item.id, platform: 'x_invalid' }]).errors.length, 1)
+})
+
+test('慢速生图：设置持久化并限制范围，排队时遵守单篇并发上限', async () => {
+  let current = 0, peak = 0, draws = 0
+  const callText = async ({ system }) => ({ text: isPlan(system) ? PLAN : '文章', model: 'test' })
+  const generate = async () => {
+    draws++
+    peak = Math.max(peak, ++current)
+    await new Promise(r => setTimeout(r, 5))
+    current--
+    return { buffer: PNG, ext: '.png' }
+  }
+  const { dir, settings, producer } = await producerFixture({ callText, generate })
+  try {
+    assert.equal((await settings.read()).image.timeoutSeconds, 300)
+    await settings.update({ image: { concurrency: 0, timeoutSeconds: 9999 } })
+    const { image } = await new Settings(dir).read()
+    assert.equal(image.concurrency, 1)
+    assert.equal(image.timeoutSeconds, 3600)
+    await producer.start('seed_2')
+    await waitDone(producer, 'seed_2')
+    assert.equal(peak, 1)
+    assert.equal(draws, 4)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('慢速生图：超时不重复提交', async () => {
+  for (const error of [new DOMException('timeout', 'TimeoutError'), new TypeError('fetch', { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } })]) {
+    let count = 0
+    await assert.rejects(generateImage({ baseUrl: 'http://localhost', timeoutSeconds: 900 }, 'test', {
+      fetchImpl: async () => { count++; throw error },
+    }), /超时/)
+    assert.equal(count, 1)
   }
 })

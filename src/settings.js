@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tr } from './i18n.js'
 
 const DEFAULTS = {
-  image: { source: 'http', protocol: 'openai', baseUrl: '', model: '', apiKey: '', size: '1536x1024', quality: '', toolSize: '1536x1024', toolQuality: '', extra: '' },
+  image: { timeoutSeconds: 300, concurrency: 3, source: 'http', protocol: 'openai', baseUrl: '', model: '', apiKey: '', size: '1536x1024', quality: '', toolSize: '1536x1024', toolQuality: '', extra: '' },
   // 助手文字模型：空对象表示跟随 DeepSeek Harness 默认模型
   assistant: { provider: '', model: '' },
   voice: '',
@@ -39,6 +39,7 @@ export class Settings {
     let saved
     try {
       saved = JSON.parse(text)
+      if (!saved || Array.isArray(saved) || typeof saved !== 'object') throw new Error('invalid settings')
     } catch {
       // 设置文件坏了不能连累整个工作台：留一份现场，按默认值继续
       await copyFile(this.file, `${this.file}.corrupt-${Date.now()}`).catch(() => {})
@@ -53,6 +54,8 @@ export class Settings {
     const current = await this.read()
     const next = structuredClone(current)
     const image = patch.image ?? {}
+    if (image.timeoutSeconds !== undefined) next.image.timeoutSeconds = clamp(image.timeoutSeconds, 30, 3600, current.image.timeoutSeconds)
+    if (image.concurrency !== undefined) next.image.concurrency = clamp(image.concurrency, 1, 6, current.image.concurrency)
     if (image.source !== undefined) {
       if (!['http', 'tool'].includes(image.source)) throw Object.assign(new Error(tr('生图来源无效')), { status: 400 })
       next.image.source = image.source

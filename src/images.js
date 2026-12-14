@@ -1,8 +1,12 @@
 // 开放式生图接入：任何兼容 OpenAI Images API 的服务都能用，由用户自己填地址、模型和密钥。
 import { assertPublicUrl } from './harvest.js'
 import { tr } from './i18n.js'
+import { Agent, fetch as imageFetch } from 'undici'
 
-const TIMEOUT_MS = 300_000
+// 慢速网关可能等整张图画完才返回响应头。只为长请求调整连接池，
+// 保留单张总时限和取消信号，不改宿主或其他插件的全局网络设置。
+const slowImages = new Agent({ headersTimeout: 3_660_000, bodyTimeout: 3_660_000 })
+const slowFetch = (url, options) => imageFetch(url, { ...options, dispatcher: slowImages })
 const MAX_IMAGE_BYTES = 40_000_000
 
 function extensionOf(buffer) {
@@ -125,19 +129,10 @@ async function downloadImage(entry, image, fetchImpl, signal) {
 /** Gemini 官方接口没有 OpenAI 的 /images/generations，生图请求改走原生 generateContent。 */
 function isGeminiEndpoint(baseUrl) {
   try {
-    return /(^|\.)generativelanguage\.googleapis\.com$/i.test(new URL(baseUrl).hostname)
+    return new URL(baseUrl).hostname === 'generativelanguage.googleapis.com'
   } catch {
     return false
   }
-}
-
-/** 用户可能贴域名、…/v1beta、…/v1beta/openai，甚至整条模型地址，统一归一成域名根。 */
-function geminiRoot(baseUrl) {
-  return String(baseUrl ?? '').trim().replace(/\/+$/, '')
-    .replace(/\/models\/[^/]+$/i, '')
-    .replace(/\/v1beta\/openai$/i, '')
-    .replace(/\/v1beta$/i, '')
-    .replace(/\/v1$/i, '')
 }
 
 /** 设置里的模型名去掉 models/ 前缀。 */
@@ -165,8 +160,9 @@ async function requestGemini(image, prompt, fetchImpl, signal) {
   const config = { responseModalities: ['IMAGE'], ...(extra.generationConfig ?? {}) }
   const aspect = extra.aspectRatio ?? extra.aspect_ratio ?? geminiAspectRatio(image.size)
   if (aspect) config.imageConfig = { aspectRatio: String(aspect), ...(config.imageConfig ?? {}) }
-  const res = await fetchImpl(`${geminiRoot(image.baseUrl)}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
+    redirect: 'error',
     headers: { 'x-goog-api-key': image.apiKey, 'content-type': 'application/json' },
     body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: config }),
     signal,
@@ -430,23 +426,29 @@ function isUrlError(err) {
  * @param {{fetchImpl?: typeof fetch, signal?: AbortSignal, pollIntervalMs?: number}} [options] - pollIntervalMs 只用于万相异步轮询。
  * @returns {Promise<{buffer: Buffer, ext: string}>} 图片内容和扩展名。
  */
-export async function generateImage(image, prompt, { fetchImpl = fetch, signal, pollIntervalMs } = {}) {
+export async function generateImage(image, prompt, { fetchImpl, signal, pollIntervalMs } = {}) {
+  const timeoutMs = Math.min(3600, Math.max(30, Number(image.timeoutSeconds) || 300)) * 1000
+  fetchImpl ??= timeoutMs > 300_000 ? slowFetch : fetch
   let lastError = null
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const timeout = AbortSignal.timeout(TIMEOUT_MS)
+    const timeout = AbortSignal.timeout(timeoutMs)
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
     try {
       const { buffer } = await requestOnce(image, prompt, fetchImpl, combined, { pollIntervalMs })
       return imageBuffer(buffer)
     } catch (err) {
       if (signal?.aborted) throw err
+      if (timeout.aborted || err.name === 'TimeoutError' || ['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(err.cause?.code)) {
+        // 上游可能已收到任务，超时后不自动重复扣费。
+        throw permanent(new Error(tr('生图超时，可以重试')))
+      }
       lastError = err
       if (err.permanent || isUrlError(err)) break
-      const network = err.name === 'TypeError' || err.name === 'TimeoutError'
+      const network = err.name === 'TypeError'
       if (!err.retryable && !network) break
     }
   }
-  const message = lastError.name === 'TimeoutError' ? tr('生图超时，可以重试') : isUrlError(lastError) ? tr('图片地址不对：{reason}', { reason: redact(lastError.message, image.apiKey) }) : lastError.name === 'TypeError' ? tr('连不上生图服务：{reason}', { reason: redact(lastError.cause?.code ?? lastError.message, image.apiKey) }) : redact(lastError.message, image.apiKey)
+  const message = isUrlError(lastError) ? tr('图片地址不对：{reason}', { reason: redact(lastError.message, image.apiKey) }) : lastError.name === 'TypeError' ? tr('连不上生图服务：{reason}', { reason: redact(lastError.cause?.code ?? lastError.message, image.apiKey) }) : redact(lastError.message, image.apiKey)
   throw new Error(message)
 }
 

@@ -2,10 +2,10 @@
 import React from 'react'
 import { ChatPanel } from './chat.jsx'
 import { downloadCover } from './cover.js'
-import { cancelProduce, closeItem, dispatchOps, regenAsset, revealSaved, runProduce, saveProduced, setDesk, toast, useDesk, watchProduction } from './desk.js'
+import { cancelProduce, closeItem, dispatchOps, openItem, regenAsset, revealSaved, runProduce, saveProduced, setDesk, toast, useDesk, watchProduction } from './desk.js'
 import { plural, t } from './i18n.js'
 import { Icon, IconButton } from './ui.jsx'
-import { EMPTY, SPRING_SNAP, SPRING_SOFT, STYLE_CATEGORIES, fmtDate, fmtWhen, reducedMotion, renderMarkdown, styleIcon, textLength, toLocalInput } from './util.js'
+import { EMPTY, SPRING_SNAP, SPRING_SOFT, STYLE_CATEGORIES, fmtDate, fmtWhen, platformChoices, reducedMotion, renderMarkdown, styleIcon, textLength, toLocalInput } from './util.js'
 
 const isBusy = asset => ['pending', 'running'].includes(asset?.status)
 
@@ -17,7 +17,7 @@ function unescapeJson(text) {
   }
 }
 
-function AutoText({ value, onCommit, className, label, disabled }) {
+function AutoText({ value, onCommit, className, label, disabled, allowEmpty = false }) {
   const [draft, setDraft] = React.useState(value ?? '')
   const ref = React.useRef(null)
   React.useEffect(() => setDraft(value ?? ''), [value])
@@ -29,7 +29,7 @@ function AutoText({ value, onCommit, className, label, disabled }) {
   }, [draft])
   return (
     <textarea ref={ref} rows={1} aria-label={label} className={className} value={draft} disabled={disabled}
-      onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft.trim() && draft !== (value ?? '')) onCommit(draft) }} />
+      onChange={e => setDraft(e.target.value)} onBlur={() => { if ((allowEmpty || draft.trim()) && draft !== (value ?? '')) onCommit(draft) }} />
   )
 }
 
@@ -120,6 +120,31 @@ function IdeaCard({ item, live, settings }) {
       <span className="md-idea-label">{t('灵感')} · {fmtDate(item.createdAt)}</span>
       <AutoText className="md-idea-text" label={t('灵感')} value={item.title} disabled={running} onCommit={title => dispatchOps([{ op: 'update_item', id: item.id, title }], { label: t('修改灵感'), silent: true })} />
       <IdeaBody item={item} disabled={running} />
+      <details className="md-subideas">
+        <summary>{t('子灵感（每行一条）')}{item.subIdeas ? ' · ' + item.subIdeas.split('\n').filter(s => s.trim()).length : ''}</summary>
+        <AutoText allowEmpty className="md-idea-body" label={t('子灵感（每行一条）')} value={item.subIdeas} disabled={running}
+          onCommit={subIdeas => dispatchOps([{ op: 'update_item', id: item.id, subIdeas }], { silent: true })} />
+      </details>
+      {!running ? <>
+        <label className="md-style-pick">
+          <span>{t('目标平台')}</span>
+          <select value={item.platform ?? ''} onChange={e => dispatchOps([{ op: 'update_item', id: item.id, platform: e.target.value || null }], { silent: true })}>
+            <option value="">{t('不指定平台')}</option>
+            {platformChoices().map(p => <option key={p} value={p}>{t(p)}</option>)}
+          </select>
+        </label>
+        <label className="md-style-pick">
+          <span>{t('新建平台版本')}</span>
+          <select value="" onChange={async e => {
+            const data = await dispatchOps([{ op: 'platform_copy', id: item.id, platform: e.target.value }])
+            const id = data?.receipts?.[0]?.target
+            if (id) openItem(id)
+          }}>
+            <option disabled value="">＋</option>
+            {platformChoices().filter(p => p !== item.platform).map(p => <option key={p} value={p}>{t(p)}</option>)}
+          </select>
+        </label>
+      </> : null}
       {!running ? (
         <div className="md-style-pick" role="radiogroup" aria-label={t('体裁')}>
           <span>{t('体裁')}</span>
@@ -597,7 +622,7 @@ export function Studio() {
               <h2>{t('成稿')}</h2>
             </>
           )}
-          top={<IdeaCard item={item} live={live} settings={settings} />}
+          top={<IdeaCard key={item.id} item={item} live={live} settings={settings} />}
           suggestions={production?.status === 'done' ? DONE_SUGGESTIONS.map(row => t(row)) : []}
           placeholder={running ? t('正在成稿，马上就好') : production?.status === 'done' ? t('想怎么改，直接说') : t('补充点想法，或者直接说要什么')}
           disabled={running}

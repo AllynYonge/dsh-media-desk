@@ -1,5 +1,11 @@
 // 英文词典（pages）。key 是中文原文，value 是英文。
 export const PAGES = {
+  '单张超时（秒）': 'Timeout per image (seconds)',
+  '每篇同时画几张': 'Parallel images per draft',
+  '子灵感（每行一条）': 'Sub-ideas (one per line)',
+  '新建平台版本': 'New platform version',
+  '目标平台': 'Target platform',
+  '不指定平台': 'No preference',
   // 订阅生图设置
   生图来源: 'Image source',
   '图片 API': 'Image API',

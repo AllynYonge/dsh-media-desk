@@ -91,17 +91,11 @@ export class Store {
     } catch {
       // 坏文件原样留一份，谁都不动它，方便事后看
       const saved = corruptPath(this.file)
-      await copyFile(this.file, saved).catch(() => {})
+      await copyFile(this.file, saved)
       // 手上还有内存里的状态就直接用；没有就从上一份快照接着跑
       const recovered = this.state ?? (await this.loadBackup())
-      if (recovered) {
-        this.state = recovered
-        await this.persist()
-        return recovered
-      }
-      // 实在什么都没有：把坏文件挪走，重新起一份，至少工作台还能打开
-      this.state = buildSeed(new Date())
-      await this.persist()
+      this.state = recovered ?? buildSeed(new Date())
+      await this.persist({ backup: false })
       return this.state
     }
   }
@@ -140,11 +134,18 @@ export class Store {
     this.mtimeMs = (await stat(this.file)).mtimeMs
   }
 
-  async persist() {
+  async persist({ backup = true } = {}) {
     const tmp = `${this.file}.${process.pid}.tmp`
     await writeFile(tmp, JSON.stringify(this.state))
     // 覆盖之前先留一份上一版：写到一半断电或磁盘满，还能从 .bak 捡回来
-    await copyFile(this.file, `${this.file}.bak`).catch(() => {})
+    if (backup) {
+      try {
+        await copyFile(this.file, `${tmp}.bak`)
+        await rename(`${tmp}.bak`, `${this.file}.bak`)
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error
+      }
+    }
     await rename(tmp, this.file)
     this.mtimeMs = (await stat(this.file)).mtimeMs
   }
@@ -175,24 +176,20 @@ export class Store {
       // 先拍一张快照：mutate 改到一半抛错、或者写盘失败，都要能退回这一步之前
       const before = JSON.stringify(this.state)
       const previousMtime = this.mtimeMs
-      let pushed = false
       try {
         const result = await mutate(this.state)
         const after = undoable ? JSON.stringify(this.state) : null
+        await this.persist()
         // 什么都没改的操作不占撤销位，免得用户点撤销却没反应
         if (after !== null && after !== before) {
           this.undo.push({ label, before, after })
-          pushed = true
           if (this.undo.length > MAX_UNDO) this.undo.shift()
         }
-        await this.persist()
         return result
       } catch (err) {
         // 内存里的状态可能已经被改了一半，恢复成快照，别让下一次写入把半成品存下来
         this.state = JSON.parse(before)
         this.mtimeMs = previousMtime
-        // 没写进磁盘的那一步不该留在撤销栈里，否则撤销会退回到一个从没存在过的状态
-        if (pushed) this.undo.pop()
         throw err
       }
     })

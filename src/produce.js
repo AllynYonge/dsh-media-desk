@@ -194,7 +194,7 @@ export class Producer {
   async start(id, { withImages } = {}) {
     // 两个请求同时点「一键成稿」时，必须在任何 await 之前占住位置：
     // 否则两边都读到「还没在跑」，会把同一篇稿子生成两遍，白烧一份生图额度
-    if (this.jobs.has(id)) return false
+    if (this.jobs.has(id) || this.anyAssetActive(id)) return false
     const job = { stage: 'brief', text: '', planText: '', controller: new AbortController(), withImages }
     this.jobs.set(id, job)
     let settings
@@ -320,7 +320,8 @@ export class Producer {
             await this.renderAsset(id, target, settings, stamp, signal)
           }
         }
-        for (let i = 0; i < CONCURRENCY; i += 1) tasks.push(worker())
+        const limit = settings.image.source === 'tool' ? CONCURRENCY : Math.max(1, Math.min(6, Math.floor(settings.image.concurrency) || CONCURRENCY))
+        for (let i = 0; i < limit; i += 1) tasks.push(worker())
       }
       await Promise.all(tasks)
       if (signal.aborted) throw new Error('cancelled')
@@ -373,7 +374,7 @@ export class Producer {
       asset.error = null
       prompt = fullPrompt(production, target, asset)
     }, stamp)
-    if (!prompt) return
+    if (!prompt || signal?.aborted) return
     try {
       const { buffer, ext } = await this.generateWithRetry(settings.image, prompt, signal)
       if (signal?.aborted) return
@@ -409,8 +410,15 @@ export class Producer {
     if (!production || !assetAt(production, target)) throw Object.assign(new Error(tr('找不到这张图')), { status: 404 })
     // 单张重画也要能被「取消」停掉：用自己的取消开关，和成稿那条线互不影响
     const controller = new AbortController()
+    // read() 期间也可能有另一个请求开始画同一张。
+    if (this.assets.has(key) || this.jobs.has(id)) return
     this.assets.set(key, controller)
-    await this.patch(id, (next) => { assetAt(next, target).status = 'running' }, production.startedAt ?? null)
+    try {
+      await this.patch(id, (next) => { assetAt(next, target).status = 'running' }, production.startedAt ?? null)
+    } catch (error) {
+      this.assets.delete(key)
+      throw error
+    }
     // 不等待：接口立刻返回，界面靠轮询看进度（画一张可能要几十秒）
     this.renderAsset(id, target, settings, production.startedAt ?? null, controller.signal)
       .catch(() => {})
