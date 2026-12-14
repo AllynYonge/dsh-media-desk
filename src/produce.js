@@ -7,7 +7,7 @@ import { tr } from './i18n.js'
 import { coverPrompt, figurePrompt, shotPrompt } from './images.js'
 import { newId } from './ops.js'
 import { imageReady } from './settings.js'
-import { draftFormat } from './style.js'
+import { creationFormat } from './workflow.js'
 
 const CONCURRENCY = 3
 // 模型卡住不出字时，到点改用草稿，不让进度条一直转
@@ -54,7 +54,8 @@ function assetAt(production, target) {
 }
 
 // 用户上传的原图独立于模型输出，只能通过上传接口更换或移除。
-function syncOriginal(production, target, src) {
+export function syncOriginal(production, target, src) {
+  production.images ??= []
   const parsed = parseTarget(target)
   if (parsed.kind === 'image' && src) {
     while (production.images.length <= parsed.index) production.images.push({ status: 'skipped', caption: '', prompt: '' })
@@ -80,11 +81,18 @@ export function setOriginal(item, target, src) {
   item.originals ??= {}
   if (src) item.originals[target] = src
   else delete item.originals[target]
-  if (item.production) syncOriginal(item.production, target, src)
+  for (const production of [item.production, ...Object.values(item.productions ?? {})]) {
+    if (production) syncOriginal(production, target, src)
+  }
 }
 
 function fullPrompt(production, target, asset) {
   const { kind } = parseTarget(target)
+  if (production.format === 'article') {
+    // Article illustrations follow the confirmed image plan, without video cover
+    // typography, portrait framing or storyboard instructions.
+    return `${String(asset.prompt || asset.visual || '').trim()}\nEditorial illustration for a written article. Follow the planned composition and visual purpose. No overlaid headlines, captions or watermarks.`
+  }
   if (kind === 'cover') return coverPrompt(asset.prompt)
   if (kind === 'image') return figurePrompt(asset.prompt)
   return shotPrompt(asset.prompt || asset.visual, production.characters)
@@ -221,19 +229,21 @@ export class Producer {
     return applied
   }
 
-  async start(id, { withImages } = {}) {
+  async start(id, { withImages, context = '', mentions = [] } = {}) {
     // 两个请求同时点「一键成稿」时，必须在任何 await 之前占住位置：
     // 否则两边都读到「还没在跑」，会把同一篇稿子生成两遍，白烧一份生图额度
     if (this.jobs.has(id) || this.anyAssetActive(id)) return false
-    const job = { stage: 'brief', text: '', planText: '', controller: new AbortController(), withImages }
+    const job = { stage: 'brief', text: '', planText: '', controller: new AbortController(), withImages, context }
     this.jobs.set(id, job)
     let settings
     try {
+      const state = await this.store.read()
+      const item = state.items.find(row => row.id === id)
+      if (!item) throw Object.assign(new Error(tr('找不到这条灵感')), { status: 404 })
+      if (creationFormat(item, state.draftFormat) === 'article') throw Object.assign(new Error(tr('文章请在正文编辑器中写作或选段修改')), { status: 409 })
       settings = await this.settings.read()
       // 单次选择优先；没传就按设置里的默认值
       job.withImages = typeof withImages === 'boolean' ? withImages : settings.generateImages !== false
-      const state = await this.store.read()
-      if (!state.items.some(row => row.id === id)) throw Object.assign(new Error(tr('找不到这条灵感')), { status: 404 })
     } catch (err) {
       // 占位后检查失败：把位置还回去，别人还能重试
       if (this.jobs.get(id) === job) this.jobs.delete(id)
@@ -247,7 +257,8 @@ export class Producer {
         const target = draft.items.find(row => row.id === id)
         // 重新成稿后还存回原来的文件夹，不会每做一次多出一个
         const { savedPath, savedHashes } = target.production ?? {}
-        target.production = { status: 'running', stage: 'brief', withImages: draw, startedAt: stamp, format: draftFormat(draft.draftFormat), title: target.title, article: '', cover: null, images: [], shots: [], ...(savedPath ? { savedPath, savedHashes } : {}) }
+        target.creationFormat = 'script'
+        target.production = { status: 'running', stage: 'brief', withImages: draw, startedAt: stamp, format: 'script', ...(mentions.length ? { mentions } : {}), title: target.title, article: '', cover: null, images: [], shots: [], ...(savedPath ? { savedPath, savedHashes } : {}) }
         return draft
       }, { undoable: false })
     } catch (err) {
@@ -291,7 +302,7 @@ export class Producer {
 
       let plan
       try {
-        const prompts = planPrompts(snapshot, item, settings)
+        const prompts = planPrompts(snapshot, item, settings, { context: job.context })
         const { text } = await this.callText({ ...prompts, maxTokens: 3000, light: true, signal: AbortSignal.any([signal, AbortSignal.timeout(TEXT_TIMEOUT_MS)]), onText: (delta) => { job.planText += delta } })
         plan = normalizePlan(extractJson(text), settings, item.title)
       } catch (err) {
@@ -328,7 +339,7 @@ export class Producer {
         let notice = null
         let markdown = ''
         try {
-          const prompts = articlePrompts(snapshot, item, settings.voice, plan)
+          const prompts = articlePrompts(snapshot, item, settings.voice, plan, { context: job.context })
           const result = await this.callText({ ...prompts, maxTokens: 6000, signal: AbortSignal.any([signal, AbortSignal.timeout(TEXT_TIMEOUT_MS)]), onText: (delta) => { job.text += delta } })
           markdown = result.text
           engine = result.model
@@ -405,6 +416,19 @@ export class Producer {
   }
 
   async renderAsset(id, target, settings, stamp, signal) {
+    const key = id + ':' + target
+    const controller = new AbortController()
+    if (signal) return this.renderAssetTask(id, target, settings, stamp, signal)
+    if (this.assets.has(key)) return
+    this.assets.set(key, controller)
+    try {
+      await this.renderAssetTask(id, target, settings, stamp, controller.signal)
+    } finally {
+      if (this.assets.get(key) === controller) this.assets.delete(key)
+    }
+  }
+
+  async renderAssetTask(id, target, settings, stamp, signal) {
     let prompt = null
     await this.patch(id, (production) => {
       const asset = assetAt(production, target)
@@ -447,6 +471,7 @@ export class Producer {
     const state = await this.store.read()
     const production = state.items.find(row => row.id === id)?.production
     if (!production || !assetAt(production, target)) throw Object.assign(new Error(tr('找不到这张图')), { status: 404 })
+    if (production.format === 'article' && parseTarget(target).kind === 'shot') throw Object.assign(new Error(tr('文章配图不使用视频分镜')), { status: 400 })
     if (assetAt(production, target).original) throw Object.assign(new Error(tr('请先移除自带图片再重画')), { status: 409 })
     // 单张重画也要能被「取消」停掉：用自己的取消开关，和成稿那条线互不影响
     const controller = new AbortController()
