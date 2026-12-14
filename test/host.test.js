@@ -173,6 +173,12 @@ test('requestRejection 没有鉴权服务时拒绝，有服务时听它的', () 
   assert.equal(seen.headers, req.headers)
 })
 
+test('requestRejection 在 0.3 宿主（没有 requestRejection）上放行，交给路由 auth', () => {
+  const req = { headers: { cookie: 'x' } }
+  // 0.3 起 connection 只有 admit/authentication，准入在 webServer 路由层完成
+  assert.equal(requestRejection({ get: () => ({ admit: () => ({ rejection: 401 }) }) }, req), undefined)
+})
+
 test('exportSkill 不导出示例规则和示例人物', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'media-desk-skill-'))
   try {

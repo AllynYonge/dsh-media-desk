@@ -504,14 +504,18 @@ async function route(ctx, store, desk, req, res) {
 
 /**
  * Web 服务不会替插件路由鉴权，所以每个请求都要自己走一遍 Host/Origin 和登录凭证检查。
- * 拿不到鉴权服务时一律拒绝。
+ * DSH 0.3 起 connection 删掉了 requestRejection，改成在路由准入阶段统一判定：
+ * 拿不到旧接口就交给宿主（路由声明 auth: 'required'），不要在这里再判一次 403。
  * @param {object} ctx - Cordis 上下文。
  * @param {{headers: object}} req - HTTP 请求。
  * @returns {number|undefined} 拒绝时的状态码；可以继续时为 undefined。
  */
 export function requestRejection(ctx, req) {
   const connection = ctx.get('connection')
-  if (typeof connection?.requestRejection !== 'function') return 403
+  // 连 connection 都没有：宿主没给鉴权服务，谨慎起见仍然拒绝
+  if (connection === undefined) return 403
+  // 新版宿主没有旧接口，准入已由 webServer 的 auth 做完
+  if (typeof connection.requestRejection !== 'function') return undefined
   return connection.requestRejection({ headers: req.headers })
 }
 
@@ -534,6 +538,8 @@ export default {
     ctx.effect(() => ctx.webServer.register({
       kind: 'prefix',
       path: '/media-desk',
+      // 新版宿主按这个声明在进 handler 前做来源和登录检查；旧宿主不认这个字段
+      auth: 'required',
       handler: async (req, res) => {
         try {
           const rejection = requestRejection(ctx, req)
