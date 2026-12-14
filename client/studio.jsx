@@ -142,7 +142,7 @@ function IdeaCard({ item, live, settings, manage, article }) {
       {!running ? <>
         <label className="md-style-pick">
           <span>{t('目标平台')}</span>
-          <select value={item.platform ?? ''} onChange={e => dispatchOps([{ op: 'update_item', id: item.id, platform: e.target.value || null }], { silent: true })}>
+          <select aria-label={t('目标平台')} disabled={Boolean(item.accountId)} value={item.platform ?? ''} onChange={e => dispatchOps([{ op: 'update_item', id: item.id, platform: e.target.value || null }], { silent: true })}>
             <option value="">{t('不指定平台')}</option>
             {platformChoices().map(p => <option key={p} value={p}>{t(p)}</option>)}
           </select>

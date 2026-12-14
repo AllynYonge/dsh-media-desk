@@ -148,6 +148,7 @@ const handlers = {
     const item = {
       id: newId('it'), accountId: null, kind: 'note', title: '', body: '', tags: [], status: 'idea', personaIds: [], createdAt: now, drafts: {}, ...fields,
     }
+    if (['article', 'script'].includes(op.creationFormat)) item.creationFormat = op.creationFormat
     if (op.accountId === undefined && item.parentId) item.accountId = normalizedAccountId(findById(state.items, item.parentId))
     if(item.parentId && normalizedAccountId(findById(state.items,item.parentId))!==normalizedAccountId(item)) throw accountError('Parent belongs to another account.')
     const account = requireAccount(state,item.accountId)

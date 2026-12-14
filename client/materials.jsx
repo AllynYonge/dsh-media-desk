@@ -1,6 +1,6 @@
 // 在同一份灵感上管理自带图片和平台版本。
 import React from 'react'
-import { dispatchOps, openItem, runProduce, setDesk, useDesk, watchProduction } from './desk.js'
+import { articleAction, selectAccount, dispatchOps, openItem, runProduce, setDesk, useDesk, watchProduction } from './desk.js'
 import { lang, t } from './i18n.js'
 import { Dialog } from './ui.jsx'
 import { platformChoices } from './util.js'
@@ -67,7 +67,8 @@ function Pictures({ item, settings, close }) {
 }
 
 function Versions({ item, close }) {
-  const items = useDesk(s => s.state.items)
+  const items = useDesk(s => s.allState.items)
+  const accountId = useDesk(s => s.accountId)
   const [chosen, setChosen] = React.useState([])
   const [generate, setGenerate] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
@@ -79,10 +80,15 @@ function Versions({ item, close }) {
     const ids = data?.receipts.map(r => r.target) ?? []
     if (!ids.length) { setBusy(false); return }
     close()
+    if (accountId) selectAccount(undefined)
     openItem(ids[0])
     // 只对用户明确选中的新版本调用文字模型，不对原稿和已有版本重新计费。
     if (generate) {
       for (const id of ids) {
+        if (data.state.items.find(row => row.id === id)?.creationFormat === 'article') {
+          await articleAction(id, 'generate_draft', {}, 0)
+          continue
+        }
         const started = await runProduce(id, { withImages: false })
         if (started && id !== ids[0]) watchProduction(id, true)
       }
@@ -92,8 +98,9 @@ function Versions({ item, close }) {
     <div className="md-form">
       {family.length > 1 ? <div className="md-field"><span>{t('切换已有版本')}</span>
         <div className="md-presets">{family.map(row => <button type="button" key={row.id} disabled={busy || row.id === item.id}
-          className={row.id === item.id ? 'is-on' : ''} onClick={() => { close(); openItem(row.id) }}>{row.platform ? t(row.platform) : t('原灵感')}</button>)}</div></div> : null}
+          className={row.id === item.id ? 'is-on' : ''} onClick={() => { close(); if (accountId !== undefined && accountId !== row.accountId) selectAccount(undefined); openItem(row.id) }}>{row.platform ? t(row.platform) : t('原灵感')}</button>)}</div></div> : null}
       <small>{t('可多选。每个平台单独保存稿件和排期，复用子灵感与自带图片。')}</small>
+      {accountId ? <small>{lang() === 'en' ? 'New versions start unassigned in All accounts. Assign them to a profile on that platform.' : '新版本先保存在「全部账号」的未归属内容中，可再分配给对应平台的账号。'}</small> : null}
       <div className="md-variant-grid">{platformChoices().map(platform => {
         const exists = family.some(row => row.platform === platform)
         return <label key={platform}><input type="checkbox" disabled={busy || exists} checked={exists || chosen.includes(platform)}

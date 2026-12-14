@@ -320,7 +320,7 @@ function articleInput(item, workspace) {
     return { text: raw.slice(0, low), truncated: low < raw.length }
   }
   return {
-    idea: item.title,
+    idea: item.title, platform: item.platform, subIdeas: item.subIdeas,
     sources: workspace.sources.slice(0, 20).map(row => ({ ...row, ...bounded(row.text) })),
     point: workspace.point, outline: workspace.outline,
   }
@@ -346,7 +346,7 @@ export function articleWritePrompts(state, item, workspace, { context = '', voic
   const existing = productionFor(item, 'article')?.article || ''
   return {
     system: `你是文章写作助手。根据本次写作要求生成文章候选稿，由用户选择是否接受。直接输出Markdown正文，可以第一行给一个一级标题，不输出JSON、解释或代码围栏。不会直接覆盖现稿。
-${ARTICLE_SOURCE_RULES}\n优先执行用户本次写作要求；可选资料和旧观点、提纲只供参考，不声称用户已确认。没有引用资料也可按要求起稿；涉及无法证实的事实时明确保留边界，不编造经历、出处或引语。写成文章自然段，不写视频口播、镜头、分镜或配图方案。\n${voiceBlock(state, voice, { full: true })}`,
+${ARTICLE_SOURCE_RULES}\n优先执行用户本次写作要求，结合目标平台和子灵感；可选资料和旧观点、提纲只供参考，不声称用户已确认。没有引用资料也可按要求起稿；涉及无法证实的事实时明确保留边界，不编造经历、出处或引语。写成文章自然段，不写视频口播、镜头、分镜或配图方案。\n${voiceBlock(state, voice, { full: true })}`,
     user: `${contextBlock(context)}本次写作要求：${instruction}\n<article_input>${articleJson({ ...articleInput(item, workspace), requestedTitle: title, existingDraft: existing.slice(0, 20000), existingDraftTruncated: existing.length > 20000 })}</article_input>`,
   }
 }
