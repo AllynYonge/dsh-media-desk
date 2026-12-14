@@ -1,13 +1,16 @@
+import { normalizedAccountId, requireMembership, requireAccount } from './accounts.js'
 // 一键成稿流水线：文章 → 标题与画面规划 → 封面、配图、分镜。
 // 任务在 Host 里跑，关掉页面也不会中断；每生成一张图就落盘一次。
 import { writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { articlePrompts, extractJson, fallbackArticle, fallbackPlan, planPrompts, shortCoverText } from './ai.js'
 import { tr } from './i18n.js'
 import { coverPrompt, figurePrompt, shotPrompt } from './images.js'
+import { backupMeaningful } from './versions.js'
 import { newId } from './ops.js'
 import { imageReady } from './settings.js'
-import { draftFormat } from './style.js'
+import { creationFormat } from './workflow.js'
 
 const CONCURRENCY = 3
 // 模型卡住不出字时，到点改用草稿，不让进度条一直转
@@ -54,7 +57,8 @@ function assetAt(production, target) {
 }
 
 // 用户上传的原图独立于模型输出，只能通过上传接口更换或移除。
-function syncOriginal(production, target, src) {
+export function syncOriginal(production, target, src) {
+  production.images ??= []
   const parsed = parseTarget(target)
   if (parsed.kind === 'image' && src) {
     while (production.images.length <= parsed.index) production.images.push({ status: 'skipped', caption: '', prompt: '' })
@@ -80,11 +84,18 @@ export function setOriginal(item, target, src) {
   item.originals ??= {}
   if (src) item.originals[target] = src
   else delete item.originals[target]
-  if (item.production) syncOriginal(item.production, target, src)
+  for (const production of [item.production, ...Object.values(item.productions ?? {})]) {
+    if (production) syncOriginal(production, target, src)
+  }
 }
 
 function fullPrompt(production, target, asset) {
   const { kind } = parseTarget(target)
+  if (production.format === 'article') {
+    // Article illustrations follow the confirmed image plan, without video cover
+    // typography, portrait framing or storyboard instructions.
+    return `${String(asset.prompt || asset.visual || '').trim()}\nEditorial illustration for a written article. Follow the planned composition and visual purpose. No overlaid headlines, captions or watermarks.`
+  }
   if (kind === 'cover') return coverPrompt(asset.prompt)
   if (kind === 'image') return figurePrompt(asset.prompt)
   return shotPrompt(asset.prompt || asset.visual, production.characters)
@@ -208,11 +219,12 @@ export class Producer {
    * 它的落盘动作会被认出来并丢掉，不会把旧图盖到新稿上。
    * @returns {Promise<boolean>} 这次修改是否真的落到了对应的那根产出线上。
    */
-  async patch(id, mutate, stamp = null) {
+  async patch(id, mutate, stamp = null, accountId) {
     let applied = false
     await this.store.mutate('成稿', (state) => {
       const item = state.items.find(row => row.id === id)
       if (!item?.production) return state
+      if (accountId !== undefined && normalizedAccountId(item) !== accountId) return state
       if (stamp && item.production.startedAt !== stamp) return state
       mutate(item.production, item)
       applied = true
@@ -221,19 +233,25 @@ export class Producer {
     return applied
   }
 
-  async start(id, { withImages } = {}) {
+  async start(id, options = {}) {
+    const { accountId, withImages, context = '', mentions = [] } = typeof options === 'string' || options === null ? { accountId: options } : options
     // 两个请求同时点「一键成稿」时，必须在任何 await 之前占住位置：
     // 否则两边都读到「还没在跑」，会把同一篇稿子生成两遍，白烧一份生图额度
     if (this.jobs.has(id) || this.anyAssetActive(id)) return false
-    const job = { stage: 'brief', text: '', planText: '', controller: new AbortController(), withImages }
+    const job = { stage: 'brief', text: '', planText: '', controller: new AbortController(), withImages, context }
     this.jobs.set(id, job)
     let settings
     try {
+      const state = await this.store.read()
+      const item = state.items.find(row => row.id === id)
+      if (!item) throw Object.assign(new Error(tr('找不到这条灵感')), { status: 404 })
+      job.accountId = accountId === undefined ? normalizedAccountId(item) : accountId
+      requireMembership(state, id, job.accountId)
+      job.format = creationFormat(item, requireAccount(state, job.accountId)?.draftFormat ?? state.draftFormat)
+      if (job.format === 'article' && (item.creationFormat || item.articleWorkflow || accountId === undefined)) throw Object.assign(new Error(tr('文章请在正文编辑器中写作或选段修改')), { status: 409 })
       settings = await this.settings.read()
       // 单次选择优先；没传就按设置里的默认值
       job.withImages = typeof withImages === 'boolean' ? withImages : settings.generateImages !== false
-      const state = await this.store.read()
-      if (!state.items.some(row => row.id === id)) throw Object.assign(new Error(tr('找不到这条灵感')), { status: 404 })
     } catch (err) {
       // 占位后检查失败：把位置还回去，别人还能重试
       if (this.jobs.get(id) === job) this.jobs.delete(id)
@@ -244,10 +262,14 @@ export class Producer {
     const stamp = new Date().toISOString()
     try {
       await this.store.mutate('开始成稿', (draft) => {
-        const target = draft.items.find(row => row.id === id)
+        const target = requireMembership(draft, id, job.accountId)
+        job.controller.signal.throwIfAborted()
+        backupMeaningful(target, 'before_produce')
+        target.contentRevision = randomUUID()
         // 重新成稿后还存回原来的文件夹，不会每做一次多出一个
         const { savedPath, savedHashes } = target.production ?? {}
-        target.production = { status: 'running', stage: 'brief', withImages: draw, startedAt: stamp, format: draftFormat(draft.draftFormat), title: target.title, article: '', cover: null, images: [], shots: [], ...(savedPath ? { savedPath, savedHashes } : {}) }
+        if (target.creationFormat) target.creationFormat = job.format
+        target.production = { generationId: randomUUID(), status: 'running', stage: 'brief', withImages: draw, startedAt: stamp, format: job.format, ...(mentions.length ? { mentions } : {}), title: target.title, article: '', cover: null, images: [], shots: [], ...(savedPath ? { savedPath, savedHashes } : {}) }
         return draft
       }, { undoable: false })
     } catch (err) {
@@ -272,10 +294,11 @@ export class Producer {
   async run(id, job) {
     const { signal } = job.controller
     const stamp = job.stamp
+    const accountId=job.accountId
     try {
       const settings = { ...await this.settings.read() }
       const state = await this.store.read()
-      const item = state.items.find(row => row.id === id)
+      const item = requireMembership(state,id,accountId)
       // 即使之后调低了配图/分镜数量，原图所在的位置也要保留。
       const originals = item.originals ?? {}
       const slots = Object.keys(originals)
@@ -291,7 +314,7 @@ export class Producer {
 
       let plan
       try {
-        const prompts = planPrompts(snapshot, item, settings)
+        const prompts = planPrompts(snapshot, item, settings, { context: job.context })
         const { text } = await this.callText({ ...prompts, maxTokens: 3000, light: true, signal: AbortSignal.any([signal, AbortSignal.timeout(TEXT_TIMEOUT_MS)]), onText: (delta) => { job.planText += delta } })
         plan = normalizePlan(extractJson(text), settings, item.title)
       } catch (err) {
@@ -320,7 +343,7 @@ export class Producer {
         production.shots = plan.shots.map(row => ({ ...row, status: initial }))
         for (const target of slots) syncOriginal(production, target, originals[target])
         if (!configured && draw) production.needsProvider = true
-      }, stamp)
+      }, stamp, accountId)
 
       // 策划案定了之后，文章和所有画面同时开工
       const writeArticle = async () => {
@@ -328,7 +351,7 @@ export class Producer {
         let notice = null
         let markdown = ''
         try {
-          const prompts = articlePrompts(snapshot, item, settings.voice, plan)
+          const prompts = articlePrompts(snapshot, item, settings.voice, plan, { context: job.context })
           const result = await this.callText({ ...prompts, maxTokens: 6000, signal: AbortSignal.any([signal, AbortSignal.timeout(TEXT_TIMEOUT_MS)]), onText: (delta) => { job.text += delta } })
           markdown = result.text
           engine = result.model
@@ -345,7 +368,7 @@ export class Producer {
           production.aiArticle = article
           production.engine = engine
           production.notice = notice
-        }, stamp)
+        }, stamp, accountId)
       }
 
       const tasks = [writeArticle()]
@@ -356,7 +379,7 @@ export class Producer {
           while (next < targets.length && !signal.aborted) {
             const target = targets[next]
             next += 1
-            await this.renderAsset(id, target, settings, stamp, signal)
+            await this.renderAsset(id, target, settings, stamp, signal, accountId)
           }
         }
         const limit = settings.image.source === 'tool' ? CONCURRENCY : Math.max(1, Math.min(6, Math.floor(settings.image.concurrency) || CONCURRENCY))
@@ -366,7 +389,7 @@ export class Producer {
       if (signal.aborted) throw new Error('cancelled')
 
       await this.store.mutate('完成成稿', (draft) => {
-        const target = draft.items.find(row => row.id === id)
+        const target = requireMembership(draft,id,accountId)
         // 这篇已经在跑新一轮了：旧的这一轮不许把状态改成「完成」
         if (!target?.production || target.production.startedAt !== stamp) return draft
         target.production.status = 'done'
@@ -384,7 +407,7 @@ export class Producer {
         for (const asset of [production.cover, ...production.images ?? [], ...production.shots ?? []]) {
           if (asset && ['pending', 'running'].includes(asset.status)) asset.status = 'idle'
         }
-      }, stamp)
+      }, stamp, accountId)
     }
   }
 
@@ -404,7 +427,20 @@ export class Producer {
     }
   }
 
-  async renderAsset(id, target, settings, stamp, signal) {
+  async renderAsset(id, target, settings, stamp, signal, accountId) {
+    const key = id + ':' + target
+    const controller = new AbortController()
+    if (signal) return this.renderAssetTask(id, target, settings, stamp, signal, accountId)
+    if (this.assets.has(key)) return
+    this.assets.set(key, controller)
+    try {
+      await this.renderAssetTask(id, target, settings, stamp, controller.signal, accountId)
+    } finally {
+      if (this.assets.get(key) === controller) this.assets.delete(key)
+    }
+  }
+
+  async renderAssetTask(id, target, settings, stamp, signal, accountId) {
     let prompt = null
     await this.patch(id, (production) => {
       const asset = assetAt(production, target)
@@ -412,11 +448,12 @@ export class Producer {
       asset.status = 'running'
       asset.error = null
       prompt = fullPrompt(production, target, asset)
-    }, stamp)
+    }, stamp, accountId)
     if (!prompt || signal?.aborted) return
     try {
       const { buffer, ext } = await this.generateWithRetry(settings.image, prompt, signal)
       if (signal?.aborted) return
+      if (accountId !== undefined) requireMembership(await this.store.read(), id, accountId)
       const name = `${newId('g')}${ext}`
       await writeFile(join(this.store.filesDir, name), buffer)
       await this.patch(id, (production) => {
@@ -424,7 +461,7 @@ export class Producer {
         if (!asset || asset.original) return
         asset.status = 'done'
         asset.src = `media-desk/files/${name}`
-      }, stamp)
+      }, stamp, accountId)
     } catch (err) {
       if (signal?.aborted) return
       await this.patch(id, (production) => {
@@ -432,21 +469,23 @@ export class Producer {
         if (!asset || asset.original) return
         asset.status = 'failed'
         asset.error = err.message
-      }, stamp)
+      }, stamp, accountId)
     }
   }
 
   /** 单独重画一张。 */
-  async regenerate(id, target) {
-    const settings = await this.settings.read()
-    if (!this.ready(settings)) throw Object.assign(new Error(tr('还没有接入生图模型')), { status: 400 })
+  async regenerate(id, target, accountId) {
+    const state = await this.store.read()
+    const item = requireMembership(state, id, accountId)
+    const originAccountId = accountId === undefined ? normalizedAccountId(item) : accountId
     if (!parseTarget(target)) throw Object.assign(new Error(tr('目标无效')), { status: 400 })
     const key = `${id}:${target}`
     // 正在成稿时整条线会自己画这张，单独再点一次只会画两遍
     if (this.assets.has(key) || this.jobs.has(id)) return
-    const state = await this.store.read()
+    let settings
     const production = state.items.find(row => row.id === id)?.production
     if (!production || !assetAt(production, target)) throw Object.assign(new Error(tr('找不到这张图')), { status: 404 })
+    if (production.format === 'article' && parseTarget(target).kind === 'shot') throw Object.assign(new Error(tr('文章配图不使用视频分镜')), { status: 400 })
     if (assetAt(production, target).original) throw Object.assign(new Error(tr('请先移除自带图片再重画')), { status: 409 })
     // 单张重画也要能被「取消」停掉：用自己的取消开关，和成稿那条线互不影响
     const controller = new AbortController()
@@ -454,17 +493,20 @@ export class Producer {
     if (this.assets.has(key) || this.jobs.has(id)) return
     this.assets.set(key, controller)
     try {
+      settings = await this.settings.read()
+      if (!this.ready(settings)) throw Object.assign(new Error(tr('还没有接入生图模型')), { status: 400 })
+      requireMembership(await this.store.read(), id, originAccountId)
       await this.patch(id, (next) => {
         const asset = assetAt(next, target)
         if (!asset || asset.original) throw Object.assign(new Error(tr('请先移除自带图片再重画')), { status: 409 })
         asset.status = 'running'
-      }, production.startedAt ?? null)
+      }, production.startedAt ?? null, originAccountId)
     } catch (error) {
       this.assets.delete(key)
       throw error
     }
     // 不等待：接口立刻返回，界面靠轮询看进度（画一张可能要几十秒）
-    this.renderAsset(id, target, settings, production.startedAt ?? null, controller.signal)
+    this.renderAsset(id, target, settings, production.startedAt ?? null, controller.signal, originAccountId)
       .catch(() => {})
       .finally(() => { if (this.assets.get(key) === controller) this.assets.delete(key) })
   }

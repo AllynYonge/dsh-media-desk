@@ -1,7 +1,7 @@
 // 设置：开放接入的生图模型和保存位置。
 import React from 'react'
 import { saveSettings, setDesk, testImage, useDesk } from './desk.js'
-import { t, useLang } from './i18n.js'
+import { t, lang, useLang } from './i18n.js'
 import { updateUrl, useVersionInfo } from './version.js'
 import { Dialog, Icon } from './ui.jsx'
 
@@ -38,7 +38,7 @@ export function SettingsDialog() {
   React.useEffect(() => {
     if (!open || !settings) return
     const { image } = settings
-    setForm({ timeoutSeconds: image.timeoutSeconds ?? 300, concurrency: image.concurrency ?? 3, source: image.source ?? 'http', protocol: image.protocol ?? 'openai', language: settings.language ?? 'auto', baseUrl: image.baseUrl, model: image.model, apiKey: '', size: image.size, quality: image.quality, toolSize: image.toolSize ?? '1536x1024', toolQuality: image.toolQuality ?? '', extra: image.extra, exportDir: settings.exportDir ?? '', generateImages: settings.generateImages !== false, imageCount: settings.imageCount, shotCount: settings.shotCount })
+    setForm({ automation: settings.automation ?? 'off', timeoutSeconds: image.timeoutSeconds ?? 300, concurrency: image.concurrency ?? 3, source: image.source ?? 'http', protocol: image.protocol ?? 'openai', language: settings.language ?? 'auto', baseUrl: image.baseUrl, model: image.model, apiKey: '', size: image.size, quality: image.quality, toolSize: image.toolSize ?? '1536x1024', toolQuality: image.toolQuality ?? '', extra: image.extra, exportDir: settings.exportDir ?? '', generateImages: settings.generateImages !== false, imageCount: settings.imageCount, shotCount: settings.shotCount })
     setSample(null)
   }, [open, settings])
   if (!open || !form) return null
@@ -54,7 +54,7 @@ export function SettingsDialog() {
     <Dialog title={t('设置')} onClose={close} width={520}>
       <form className="md-form" onSubmit={async (event) => {
         event.preventDefault()
-        if (await saveSettings(payload())) close()
+        if (await saveSettings({ ...payload(), automation: form.automation })) close()
       }}>
         <div className="md-field">
           <span>{t('语言')}</span>
@@ -160,6 +160,15 @@ export function SettingsDialog() {
           </>
         ) : null}
         {sample ? <img className="md-test-sample" src={sample} alt={t('测试图')} /> : null}
+        {settings.automationAvailable && <label className="md-field">
+          <span>{lang() === 'en' ? 'Local tools · CLI / MCP' : '本机外部工具 · CLI / MCP'}</span>
+          <select value={form.automation} onChange={e => set('automation', e.target.value)}>
+            <option value="off">{lang() === 'en' ? 'Off' : '关闭'}</option>
+            <option value="read">{lang() === 'en' ? 'Read only' : '只读'}</option>
+            <option value="write">{lang() === 'en' ? 'Read and write' : '允许读写'}</option>
+          </select>
+          <small>{lang() === 'en' ? 'Restart Harness after saving. Local tools can read all profiles. Write access also allows edits and paid model calls.' : '保存后完全退出并重启 Harness 生效。本机工具可读取所有账号的内容，允许读写还可改稿、排期和调用付费模型。'}</small>
+        </label>}
         <div className="md-version">
           <span>{t('版本')} {version?.current ? `v${version.current}` : '—'}</span>
           {version?.updateAvailable ? <a href={updateUrl(version)} target="_blank" rel="noreferrer">{t('有新版本 ↑ v{version}', { version: version.latest })}</a> : null}

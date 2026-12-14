@@ -1,9 +1,14 @@
+import { AccountAssignment } from './accounts.jsx'
 // 点开灵感后的工作区：左边对话，右边是一张稿面。稿面的格子一开始就排好，同时开工，一点点长满。
 import React from 'react'
 import { Materials } from './materials.jsx'
+import { creationFormat } from '../src/workflow.js'
+import { ArticleWorkflow } from './article-workflow.jsx'
+import { DeleteContentButton } from './item-actions.jsx'
+import { VersionHistory } from './versions.jsx'
 import { ChatPanel } from './chat.jsx'
 import { downloadCover } from './cover.js'
-import { cancelProduce, closeItem, dispatchOps, regenAsset, revealSaved, runProduce, saveProduced, setDesk, toast, useDesk, watchProduction } from './desk.js'
+import { cancelProduce, cancelArticleEditing, closeItem, dispatchOps, isCurrentArticleEditor, regenAsset, releaseArticleEditor, revealSaved, runProduce, saveProduced, setArticleEditing, setDesk, toast, touchArticleEditor, useDesk, watchProduction } from './desk.js'
 import { plural, t } from './i18n.js'
 import { Icon, IconButton } from './ui.jsx'
 import { EMPTY, SPRING_SNAP, SPRING_SOFT, STYLE_CATEGORIES, fmtDate, fmtWhen, platformChoices, reducedMotion, renderMarkdown, styleIcon, textLength, toLocalInput } from './util.js'
@@ -20,8 +25,11 @@ function unescapeJson(text) {
 
 function AutoText({ value, onCommit, className, label, disabled, allowEmpty = false }) {
   const [draft, setDraft] = React.useState(value ?? '')
+  const [dirty, setDirty] = React.useState(false)
+  const revision = React.useRef(0)
+  const submitted = React.useRef(null)
   const ref = React.useRef(null)
-  React.useEffect(() => setDraft(value ?? ''), [value])
+  React.useEffect(() => { if (!dirty) setDraft(value ?? '') }, [value, dirty])
   React.useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -30,7 +38,17 @@ function AutoText({ value, onCommit, className, label, disabled, allowEmpty = fa
   }, [draft])
   return (
     <textarea ref={ref} rows={1} aria-label={label} className={className} value={draft} disabled={disabled}
-      onChange={e => setDraft(e.target.value)} onBlur={() => { if ((allowEmpty || draft.trim()) && draft !== (value ?? '')) onCommit(draft) }} />
+      onChange={e => { revision.current += 1; setDirty(true); setDraft(e.target.value) }} onBlur={async () => {
+        if ((!allowEmpty && !draft.trim()) || !dirty) return
+        const at = revision.current
+        if (submitted.current?.revision === at && submitted.current.pending) return submitted.current.pending
+        const intent = { revision: at, text: draft, pending: Promise.resolve(onCommit(draft)) }
+        submitted.current = intent
+        try {
+          const result = await intent.pending
+          if (result && !result.errors?.length && result.creativeWriteCurrent !== false && revision.current === at) setDirty(false)
+        } finally { intent.pending = null }
+      }} />
   )
 }
 
@@ -92,34 +110,29 @@ function IdeaBody({ item, disabled }) {
   return (
     <div className="md-idea-body-wrap">
       <div className={`md-idea-body-clip ${long && !open ? 'is-clipped' : ''}`} onFocus={() => setOpen(true)}>
-        <AutoText className="md-idea-body" label={t('灵感正文')} value={body} disabled={disabled} onCommit={next => dispatchOps([{ op: 'update_item', id: item.id, body: next }], { label: t('修改正文'), silent: true })} />
+        <AutoText className="md-idea-body" label={t('灵感正文')} value={body} disabled={disabled} onCommit={next => dispatchOps([{ op: 'update_item', id: item.id, body: next }], { label: t('修改正文'), silent: true, accountId: item.accountId ?? null })} />
       </div>
       {long ? <button type="button" className="md-link-btn" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? t('收起') : t('展开全文')}</button> : null}
     </div>
   )
 }
 
-const FORMAT_OPTIONS = [
-  { id: 'script', label: '脚本', hint: '口播脚本：一句话一行，一段一段' },
-  { id: 'article', label: '文章', hint: '文章：一个一个自然段' },
-]
-
 /** 对话栏顶部：这条灵感，以及唯一的入口。 */
-function IdeaCard({ item, live, settings, manage }) {
+function IdeaCard({ item, live, settings, manage, article }) {
   const production = item.production
   const running = production?.status === 'running'
   const styles = useDesk(s => s.state.styles) ?? EMPTY
-  const activeId = useDesk(s => s.state.activeStyleId)
+  const activeId = useDesk(s => item.accountId ? s.allState.accounts.find(a=>a.id===item.accountId)?.defaultStyleId : s.allState.activeStyleId)
   const [draw, setDraw] = React.useState(null)
   React.useEffect(() => setDraw(null), [item.id])
   // 单次选择优先，其次沿用这条成稿上次的选择，最后取设置里的默认值
   const withImages = draw ?? (production?.withImages !== undefined ? production.withImages : settings?.generateImages !== false)
-  const canStart = !production || !['running', 'done'].includes(production.status)
-  const format = useDesk(s => s.state.draftFormat) === 'article' ? 'article' : 'script'
+  const canStart = !article && (!production || !['running', 'done'].includes(production.status))
   return (
     <div className="md-idea-card">
       <span className="md-idea-label">{t('灵感')} · {fmtDate(item.createdAt)}</span>
-      <AutoText className="md-idea-text" label={t('灵感')} value={item.title} disabled={running} onCommit={title => dispatchOps([{ op: 'update_item', id: item.id, title }], { label: t('修改灵感'), silent: true })} />
+      <AutoText className="md-idea-text" label={t('灵感')} value={item.title} disabled={running} onCommit={title => dispatchOps([{ op: 'update_item', id: item.id, title }], { label: t('修改灵感'), silent: true, accountId: item.accountId ?? null })} />
+      <AccountAssignment item={item} />
       <IdeaBody item={item} disabled={running} />
       <details className="md-subideas">
         <summary>{t('子灵感（每行一条）')}{item.subIdeas ? ' · ' + item.subIdeas.split('\n').filter(s => s.trim()).length : ''}</summary>
@@ -129,7 +142,7 @@ function IdeaCard({ item, live, settings, manage }) {
       {!running ? <>
         <label className="md-style-pick">
           <span>{t('目标平台')}</span>
-          <select value={item.platform ?? ''} onChange={e => dispatchOps([{ op: 'update_item', id: item.id, platform: e.target.value || null }], { silent: true })}>
+          <select aria-label={t('目标平台')} disabled={Boolean(item.accountId)} value={item.platform ?? ''} onChange={e => dispatchOps([{ op: 'update_item', id: item.id, platform: e.target.value || null }], { silent: true })}>
             <option value="">{t('不指定平台')}</option>
             {platformChoices().map(p => <option key={p} value={p}>{t(p)}</option>)}
           </select>
@@ -140,21 +153,9 @@ function IdeaCard({ item, live, settings, manage }) {
         </div>
       </> : null}
       {!running ? (
-        <div className="md-style-pick" role="radiogroup" aria-label={t('体裁')}>
-          <span>{t('体裁')}</span>
-          <div className="md-format-seg">
-            {FORMAT_OPTIONS.map(option => (
-              <button type="button" key={option.id} role="radio" aria-checked={format === option.id} className={format === option.id ? 'is-on' : ''} title={t(option.hint)}
-                onClick={() => { if (format !== option.id) dispatchOps([{ op: 'set_format', format: option.id }], { label: t('切换体裁'), silent: true }) }}>{t(option.label)}</button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-      {!running && production?.status === 'done' && (production.format ?? 'script') !== format ? <p className="md-idea-hint">{t('这篇是按另一种体裁写的，重新成稿后生效。')}</p> : null}
-      {!running ? (
         <label className="md-style-pick is-follow">
           <span>{t('风格')}</span>
-          <select aria-label={t('风格')} value={activeId ?? ''} onChange={e => dispatchOps([{ op: 'set_style', id: e.target.value || null }], { label: t('切换风格'), silent: true })}>
+          <select aria-label={t('风格')} value={activeId ?? ''} onChange={e => dispatchOps([{ op: 'set_style', id: e.target.value || null, ...(item.accountId?{accountId:item.accountId}:{}) }], { label: t('切换风格'), silent: true, accountId:item.accountId??undefined })}>
             <option value="">{t('默认')}</option>
             {styles.some(style => !style.preset) ? <optgroup label={t('我的风格')}>{styles.filter(style => !style.preset).map(style => <option key={style.id} value={style.id}>{styleIcon(style)} {style.name}</option>)}</optgroup> : null}
             {STYLE_CATEGORIES.map(name => <optgroup key={name} label={t(name)}>{styles.filter(style => style.preset && style.category === name).map(style => <option key={style.id} value={style.id}>{styleIcon(style)} {style.name}</option>)}</optgroup>)}
@@ -237,7 +238,7 @@ function HeroTile({ item, live, onView }) {
   return (
     <section className={`md-tile md-tile-hero ${running ? 'is-running' : ''}`}>
       <div className="md-hero-copy">
-        <AutoText className={`md-hero-title ${production ? '' : 'is-idle'}`} label={t('标题')} value={title} disabled={!done} onCommit={next => dispatchOps([{ op: 'update_production', id: item.id, title: next }], { label: t('修改标题'), silent: true })} />
+        <AutoText className={`md-hero-title ${production ? '' : 'is-idle'}`} label={t('标题')} value={title} disabled={!done} onCommit={next => dispatchOps([{ op: 'update_production', id: item.id, title: next }], { label: t('修改标题'), silent: true, accountId: item.accountId ?? null })} />
         <div className="md-hero-stats">
           {words ? <Stat icon="pen" value={words} unit={t('字', { s: plural(words, '', 's') })} /> : null}
           {shots.length ? <Stat icon="film" value={shots.length} unit={t('镜', { s: plural(shots.length, '', 's') })} /> : null}
@@ -268,10 +269,6 @@ function HeroTile({ item, live, onView }) {
         {production?.savedAt ? <IconButton icon="folder" label={t('打开保存的文件夹')} onClick={() => revealSaved(item.id)} /> : null}
         {done ? <IconButton icon="refresh" label={t('重新成稿')} onClick={again} /> : null}
         <IconButton icon="gear" label={t('设置')} onClick={() => setDesk({ settingsOpen: true })} />
-        <IconButton icon="trash" label={t('删除这条灵感')} onClick={() => {
-          dispatchOps([{ op: 'delete_item', id: item.id }], { label: t('删除《{title}》', { title: item.title.slice(0, 10) }) })
-          closeItem()
-        }} />
       </div>
     </section>
   )
@@ -310,15 +307,17 @@ function ArticleBody({ production, text, onView, proseClass = 'md-prose' }) {
   )
 }
 
-function ArticleTile({ item, live, open, onToggle, onView, tileRef }) {
+export function ArticleTile({ item, live, open, onToggle, onView, tileRef }) {
   const production = item.production
   const running = production?.status === 'running'
   const scroller = React.useRef(null)
   const [editing, setEditing] = React.useState(false)
+  const [editor, setEditor] = React.useState(null)
+  const [saving, setSaving] = React.useState(false)
   const [picked, setPicked] = React.useState(null)
   const article = production?.article ?? ''
   const [draft, setDraft] = React.useState(article)
-  React.useEffect(() => setDraft(article), [article])
+  React.useEffect(() => { if (!editing) setDraft(article) }, [article, editing])
   const text = article || (live?.text ?? '').replace(/^\s*#\s+.*\n?/, '')
   const streaming = running && !article
   React.useEffect(() => {
@@ -328,10 +327,23 @@ function ArticleTile({ item, live, open, onToggle, onView, tileRef }) {
   React.useEffect(() => {
     if (article && scroller.current) scroller.current.scrollTop = 0
   }, [Boolean(article)]) // eslint-disable-line react-hooks/exhaustive-deps
-  const save = () => {
-    if (draft !== article) dispatchOps([{ op: 'update_production', id: item.id, article: draft }], { label: t('修改文章'), silent: true })
-    setEditing(false)
+  React.useEffect(() => () => releaseArticleEditor(editor), [editor])
+  const save = async () => {
+    if (!isCurrentArticleEditor(editor)) return
+    const revision = editor.revision
+    if (editor.pendingRevision === revision && editor.pending) return editor.pending
+    if (revision > editor.acknowledgedRevision) {
+      const pending = dispatchOps([{ op: 'update_production', id: item.id, article: draft }], { label: t('修改文章'), silent: true, accountId: item.accountId ?? null, editorOwner: editor })
+      editor.pending = pending; editor.pendingRevision = revision; setSaving(true)
+      const result = await pending
+      if (editor.pending === pending) { editor.pending = null; if (isCurrentArticleEditor(editor)) setSaving(false) }
+      if (!result || result.errors?.length || result.creativeWriteCurrent === false) return
+      editor.acknowledgedRevision = Math.max(editor.acknowledgedRevision, revision)
+    }
+    if (!isCurrentArticleEditor(editor) || editor.revision !== revision) return
+    releaseArticleEditor(editor); setEditor(null); setEditing(false)
   }
+  const cancel = () => { if (cancelArticleEditing(item.id, editor)) { setDraft(article); setEditing(false); setEditor(null); setSaving(false) } }
   const copy = async () => {
     await navigator.clipboard.writeText(`# ${production?.title || item.title}\n\n${article}`)
     toast(production?.format === 'article' ? t('文章已复制') : t('脚本已复制'))
@@ -350,7 +362,7 @@ function ArticleTile({ item, live, open, onToggle, onView, tileRef }) {
   }
   const words = textLength(text)
   // 正在写和写好的稿子看它自己的体裁；还没写的看当前选的
-  const chosen = useDesk(s => s.state.draftFormat)
+  const chosen = useDesk(s => s.allState.accounts.find(a => a.id === item.accountId)?.draftFormat ?? s.allState.draftFormat)
   const isArticle = (production?.format ?? chosen) === 'article'
   const name = isArticle ? t('文章') : t('脚本')
   const heading = production?.title || item.title
@@ -362,14 +374,15 @@ function ArticleTile({ item, live, open, onToggle, onView, tileRef }) {
         <span className="md-grow" />
         {article ? (
           <>
-            {editing ? <button type="button" className="md-btn is-small" onClick={save}><Icon name="check" size={13} />{t('完成')}</button> : <IconButton icon="edit" label={t('直接修改')} onClick={() => setEditing(true)} />}
+            {editing ? <><button type="button" className="md-btn is-small" onMouseDown={event => event.preventDefault()} onClick={save}><Icon name="check" size={13} />{t('完成')}</button><button type="button" className="md-btn is-small" onMouseDown={event => event.preventDefault()} onClick={cancel}>{t('取消')}</button></> : <IconButton icon="edit" label={t('直接修改')} onClick={() => { setEditor(setArticleEditing(item.id, true)); setEditing(true) }} />}
             <IconButton icon="copy" label={isArticle ? t('复制文章') : t('复制脚本')} onClick={copy} />
             <IconButton icon={open ? 'close' : 'expand'} label={open ? t('收起') : t('放大阅读')} onClick={onToggle} />
           </>
         ) : null}
       </header>
+      {saving ? <p className="md-article-save-notice" role="status">{t('保存请求仍在处理中；取消编辑不会撤回已发送的保存。')}</p> : null}
       {editing ? (
-        <textarea className="md-article-edit" aria-label={name} value={draft} onChange={e => setDraft(e.target.value)} onBlur={save} />
+        <textarea className="md-article-edit" aria-label={name} value={draft} onChange={e => { touchArticleEditor(editor); setDraft(e.target.value) }} onBlur={save} />
       ) : text ? (
         <div className="md-article-scroll" ref={scroller} onMouseUp={onMouseUp} onScroll={() => setPicked(null)}>
           <h1 className="md-article-title">{heading}</h1>
@@ -545,6 +558,7 @@ function Sheet({ item, live }) {
   })
   return (
     <div className="md-sheet">
+      <VersionHistory key={item.id} item={item} />
       <div className={`md-bento ${open ? 'has-open' : ''}`} ref={bento}>
         <HeroTile item={item} live={live} onView={setViewing} />
         <section {...tile('article')}>
@@ -561,24 +575,51 @@ function Sheet({ item, live }) {
 
 const DONE_SUGGESTIONS = ['标题再短一点', '语气轻松一点', '开场再抓人一点', '封面大字更有冲击力']
 
+/** 每条灵感各自选择流程；后端保存另一体裁的稿件与图片。 */
+export function WorkflowSwitch({ item, format, busy = false, dirty = false }) {
+  const [changing, setChanging] = React.useState(false)
+  const lock = React.useRef(false)
+  const select = async next => {
+    if (next === format || busy || dirty || lock.current) return
+    lock.current = true
+    setChanging(true)
+    try { await dispatchOps([{ op: 'set_creation_format', id: item.id, format: next }], { label: t('切换创作流程'), silent: true }) }
+    finally { lock.current = false; setChanging(false) }
+  }
+  return <div className="md-workflow-switch"><div role="radiogroup" aria-label={t('创作流程')}>
+    <button type="button" role="radio" aria-checked={format === 'article'} disabled={busy || changing || dirty} className={format === 'article' ? 'is-on' : ''} onClick={() => select('article')}><Icon name="pen" size={14} />{t('文章流程')}</button>
+    <button type="button" role="radio" aria-checked={format === 'script'} disabled={busy || changing || dirty} className={format === 'script' ? 'is-on' : ''} onClick={() => select('script')}><Icon name="film" size={14} />{t('视频流程')}</button>
+  </div>{dirty ? <span role="status">{t('请先保存修改，再切换流程。')}</span> : null}</div>
+}
+
 export function Studio() {
   const id = useDesk(s => s.focusId)
+  const studioRevision = useDesk(s => s.studioRevision)
   const item = useDesk(s => s.state?.items.find(i => i.id === s.focusId))
   const origin = useDesk(s => s.sheetOrigin)
   const live = useDesk(s => s.live[s.focusId])
   const settings = useDesk(s => s.settings)
+  const draftFormat = useDesk(s => s.allState?.accounts?.find(a => a.id === item?.accountId)?.draftFormat ?? s.state?.draftFormat)
+  const articleBusy = useDesk(s => s.articleBusy?.[s.focusId])
+  const deleting = useDesk(s => Boolean(s.deletingItems?.[s.focusId]))
   const chatOpen = useDesk(s => s.studioDock)
   const [panel, manage] = React.useState(null)
   React.useEffect(() => manage(null), [id])
+  const [articleDirty, setArticleDirty] = React.useState(false)
+  const [articleRemoteBusy, setArticleRemoteBusy] = React.useState(false)
+  const [articleSelection, setArticleSelection] = React.useState(null)
+  const articleController = React.useRef(null)
+  const articleComposer = React.useRef(null)
   const ref = React.useRef(null)
   const production = item?.production
+  const format = creationFormat(item, draftFormat)
   const running = production?.status === 'running'
-  const watching = running || [production?.cover, ...(production?.images ?? []), ...(production?.shots ?? [])].some(isBusy)
+  const watching = running || [production?.cover, ...(production?.images ?? []), ...(format === 'article' ? [] : production?.shots ?? [])].some(isBusy)
 
   React.useEffect(() => {
     if (id && watching) return watchProduction(id)
     return undefined
-  }, [id, watching])
+  }, [id, watching, format])
 
   // 从卡片的位置展开成整个工作区
   React.useLayoutEffect(() => {
@@ -608,6 +649,11 @@ export function Studio() {
   // 打开的这条被删掉或撤销掉时，退回灵感墙，不留空白页
   React.useEffect(() => { if (id && !item) closeItem() }, [id, item])
   if (!item) return null
+  const askArticle = instruction => {
+    setDesk({ studioDock: true })
+    if (instruction) return articleComposer.current?.send(instruction)
+    articleComposer.current?.focus()
+  }
   return (
     <div className={`md-studio ${chatOpen ? 'chat-open' : ''}`} ref={ref} role="dialog" aria-label={t('灵感')}>
       <div className="md-studio-chat">
@@ -616,19 +662,27 @@ export function Studio() {
           head={(
             <>
               <IconButton icon="chevL" label={t('返回灵感')} onClick={closeItem} />
-              <h2>{t('成稿')}</h2>
+              <h2>{format === 'article' ? t('文章助手') : t('成稿')}</h2>
             </>
           )}
-          top={<IdeaCard manage={manage} key={item.id} item={item} live={live} settings={settings} />}
-          suggestions={production?.status === 'done' ? DONE_SUGGESTIONS.map(row => t(row)) : []}
-          placeholder={running ? t('正在成稿，马上就好') : production?.status === 'done' ? t('想怎么改，直接说') : t('补充点想法，或者直接说要什么')}
-          disabled={running}
+          top={<IdeaCard article={format === 'article'} manage={manage} key={`${item.id}:${studioRevision}`} item={item} live={live} settings={settings} />}
+          suggestions={format === 'article' ? [t('基于引用的素材写一版草稿')] : production?.status === 'done' ? DONE_SUGGESTIONS.map(row => t(row)) : []}
+          placeholder={format === 'article' ? t('描述想写什么，或选中文字提出修改。') : running ? t('正在成稿，马上就好') : production?.status === 'done' ? t('想怎么改，直接说') : t('补充点想法，或者直接说要什么')}
+          onSend={format === 'article' ? (message, options) => articleController.current?.send(message, options) || false : undefined}
+          contextQuote={format === 'article' ? (articleSelection ? { label: t('选中文字'), text: articleSelection.text } : null) : undefined}
+          onCancelQuote={format === 'article' ? () => { articleController.current?.clearSelection(); setArticleSelection(null) } : undefined}
+          composerRef={format === 'article' ? articleComposer : undefined}
+          disabled={deleting || running || Boolean(articleBusy) || articleRemoteBusy}
           intro={false}
         />
       </div>
       <button type="button" className="md-chat-toggle" aria-label={t('打开对话')} onClick={() => setDesk(s => ({ studioDock: !s.studioDock }))}><Icon name="chat" size={16} /></button>
-      <Sheet key={item.id} item={item} live={live} />
-      <Materials key={item.id} item={item} settings={settings} mode={panel} close={() => manage(null)} />
+      <div className="md-studio-main">
+        <div className="md-studio-actions">
+          {format === 'article' && !articleDirty && !articleBusy && !articleRemoteBusy ? <VersionHistory key={item.id} item={item} /> : null}<WorkflowSwitch item={item} format={format} busy={deleting || running || Boolean(articleBusy) || articleRemoteBusy} dirty={format === 'article' && articleDirty} /><DeleteContentButton item={item} busy={Boolean(articleBusy) || articleRemoteBusy} dirty={format === 'article' && articleDirty} /></div>
+        {format === 'article' ? <ArticleWorkflow key={`article-${item.id}-${studioRevision}`} item={item} onDirty={setArticleDirty} onBusy={setArticleRemoteBusy} controllerRef={articleController} onSelectionChange={setArticleSelection} onAsk={askArticle} /> : <Sheet key={`${item.id}:${studioRevision}`} item={item} live={live} />}
+      </div>
+      <Materials key={`${item.id}:${studioRevision}`} item={item} settings={settings} mode={panel} close={() => manage(null)} />
     </div>
   )
 }

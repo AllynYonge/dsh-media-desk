@@ -53,6 +53,7 @@ export class Settings {
   async update(patch) {
     const current = await this.read()
     const next = structuredClone(current)
+    if (['off','read','write'].includes(patch.automation)) next.automation = patch.automation
     const image = patch.image ?? {}
     if (image.timeoutSeconds !== undefined) next.image.timeoutSeconds = clamp(image.timeoutSeconds, 30, 3600, current.image.timeoutSeconds)
     if (image.concurrency !== undefined) next.image.concurrency = clamp(image.concurrency, 1, 6, current.image.concurrency)
@@ -144,5 +145,5 @@ export function imageReady(settings, toolAvailable = false) {
 /** 发给浏览器的版本：只告诉它有没有密钥和末四位。 */
 export function publicSettings(settings, toolAvailable = false) {
   const { apiKey, ...image } = settings.image
-  return { ...settings, image: { ...image, hasKey: Boolean(apiKey), keyHint: apiKey ? apiKey.slice(-4) : '' }, imageToolAvailable: toolAvailable, imageReady: imageReady(settings, toolAvailable) }
+  return { ...settings, automationAvailable: ['darwin','linux'].includes(process.platform), image: { ...image, hasKey: Boolean(apiKey), keyHint: apiKey ? apiKey.slice(-4) : '' }, imageToolAvailable: toolAvailable, imageReady: imageReady(settings, toolAvailable) }
 }
