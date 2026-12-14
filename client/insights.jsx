@@ -1,5 +1,6 @@
 // 数据复盘。
 import React from 'react'
+import { CreatorSync } from './creator.jsx'
 import { AccountBadge } from './accounts.jsx'
 import { dispatchOps, getDesk, fetchInsights, learnSkills, openItem, setDesk, toast, useDesk } from './desk.js'
 import { ConnectDialog } from './connect.jsx'
@@ -214,6 +215,7 @@ export function InsightsView() {
   const kuaishou = (platform || accounts.find(account => account.id === accountId)?.platform) === '快手'
   const filters = (
     <div className="md-insights-filter">
+      <CreatorSync />
       <label>{t('平台筛选')} <select aria-label={t('复盘平台筛选')} value={platform} onChange={event => setPlatform(event.target.value)}>
         <option value="">{t('全部平台')}</option>
         {platformChoices().map(value => <option key={value} value={value}>{t(value)}</option>)}

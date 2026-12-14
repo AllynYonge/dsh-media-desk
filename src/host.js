@@ -25,6 +25,7 @@ import { dshHome, Store } from './store.js'
 import { listMentions, normalizeMentions, resolveMentions } from './mentions.js'
 import { currentLang, platformName, tr, withLang } from './i18n.js'
 import { localizeSamples, samplesNeedLocale } from './seed.js'
+import { creatorSync } from './creator-sync.js'
 import { createVersionCheck } from './version.js'
 import { ArticleWorkflow } from './article-workflow.js'
 import { articleWorkspace, creationFormat, productionFor } from './workflow.js'
@@ -525,6 +526,7 @@ async function route(ctx, store, desk, req, res) {
   }
   const body = await readJson(req)
   switch (path) {
+    case 'creator': return json(res, 200, await desk.creator.run(body))
     case 'ops': {
       if (!Array.isArray(body.ops) || body.ops.length > MAX_OPS) return json(res, 400, { error: tr('一次最多 {n} 个操作', { n: MAX_OPS }) })
       const assertIdle = () => {
@@ -710,7 +712,7 @@ export default {
       ready: saved => producer.ready(saved),
     })
     const monid = createMonidRunner()
-    const desk = { settings, producer, articles, monid, versionCheck: createVersionCheck() }
+    const desk = { settings, producer, articles, monid, creator: creatorSync(store), versionCheck: createVersionCheck() }
     // 启动时恢复用户在工作台里选过的助手模型
     const initialized = settings.read().then(saved => setAssistantModel(saved.assistant)).catch(() => setAssistantModel(null))
     // The local bridge shares these exact objects with the authenticated UI routes.
@@ -735,33 +737,38 @@ export default {
       })
       return async () => { const bridge = await started; await bridge?.dispose() }
     }, 'dsh-media-desk: local automation')
-    ctx.effect(() => ctx.webServer.register({
-      kind: 'prefix',
-      path: '/media-desk',
-      // 新版宿主按这个声明在进 handler 前做来源和登录检查；旧宿主不认这个字段
-      auth: 'required',
-      handler: async (req, res, peer) => {
-        try {
-          const rejection = requestRejection(ctx, req, peer)
-          if (rejection) {
-            json(res, rejection, { error: tr('未授权') })
-            return
+    ctx.effect(() => {
+      const off = ctx.webServer.register({
+        kind: 'prefix',
+        path: '/media-desk',
+        // 新版宿主按这个声明在进 handler 前做来源和登录检查；旧宿主不认这个字段
+        auth: 'required',
+        handler: async (req, res, peer) => {
+          try {
+            const rejection = requestRejection(ctx, req, peer)
+            if (rejection) {
+              json(res, rejection, { error: tr('未授权') })
+              return
+            }
+            await initialized
+            await withLang(req.headers['x-media-desk-lang'], () => route(ctx, store, desk, req, res))
+          } catch (err) {
+            if (res.headersSent) {
+              res.end()
+              return
+            }
+            if (err.code === 'ASSET_ERROR') return json(res, err.status || 400, { error: err.message, code: 'ASSET_ERROR' })
+            const evidence = err.code === 'OUTCOME_UNKNOWN' ? boundedExportEvidence(err.exportEvidence) : null
+            if (evidence) return json(res, 500, { error: tr('导出文件已保留，但保存记录未能确认。请检查文件和当前内容后再操作。'), code: 'OUTCOME_UNKNOWN', details: { export: evidence } })
+            if (!err.status || err.status >= 500) console.warn('[dsh-media-desk]', req.method, req.url, err)
+            // 500 是工作台自己出问题，别把磁盘路径这类内部细节甩给界面
+            json(res, err.status || 500, { error: err.status ? err.message : tr('工作台出错了，稍后再试；细节在日志里') })
           }
-          await initialized
-          await withLang(req.headers['x-media-desk-lang'], () => route(ctx, store, desk, req, res))
-        } catch (err) {
-          if (res.headersSent) {
-            res.end()
-            return
-          }
-          if (err.code === 'ASSET_ERROR') return json(res, err.status || 400, { error: err.message, code: 'ASSET_ERROR' })
-          const evidence = err.code === 'OUTCOME_UNKNOWN' ? boundedExportEvidence(err.exportEvidence) : null
-          if (evidence) return json(res, 500, { error: tr('导出文件已保留，但保存记录未能确认。请检查文件和当前内容后再操作。'), code: 'OUTCOME_UNKNOWN', details: { export: evidence } })
-          if (!err.status || err.status >= 500) console.warn('[dsh-media-desk]', req.method, req.url, err)
-          // 500 是工作台自己出问题，别把磁盘路径这类内部细节甩给界面
-          json(res, err.status || 500, { error: err.status ? err.message : tr('工作台出错了，稍后再试；细节在日志里') })
-        }
-      },
-    }), 'dsh-media-desk: /media-desk routes')
+        },
+      })
+      const timer = setInterval(() => desk.creator.tick().catch(() => {}), 5 * 60_000)
+      timer.unref?.()
+      return () => { clearInterval(timer); if (typeof off === 'function') return off() }
+    }, 'dsh-media-desk: /media-desk routes')
   },
 }

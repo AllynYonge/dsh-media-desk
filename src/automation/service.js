@@ -181,7 +181,7 @@ export function createAutomationService({ store, settings, producer, assist, mod
         const sealed = await sealExport(store, producer, input.id, input.accountId)
         const { renderProductionCover, validateProductionAssets } = await import('./cover.js')
         await validateProductionAssets(sealed.production, store.filesDir)
-        const videoCover = await renderProductionCover(sealed.production, { filesDir: store.filesDir })
+        const videoCover = sealed.production.format === 'article' || sealed.production.cover?.original ? undefined : await renderProductionCover(sealed.production, { filesDir: store.filesDir })
         const exportDir = resolveExportDir((await settings.read()).exportDir)
         await verifyExportTarget(store, producer, sealed)
         const saved = await saveProduction(sealed.production, { filesDir: store.filesDir, exportDir, videoCover, accountId: sealed.accountId, itemId: sealed.itemId, version: sealed.version })

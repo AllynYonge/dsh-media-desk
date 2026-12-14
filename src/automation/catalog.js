@@ -2,7 +2,8 @@
 import { AVATAR_LOCAL_PATTERN, AVATAR_MAX_LENGTH } from '../avatar.js'
 import { PLATFORMS } from '../platforms.js'
 export const PROTOCOL_VERSION = 1
-export const PLUGIN_VERSION = '2.7.0-accounts.4'
+import { currentVersion } from '../version.js'
+export const PLUGIN_VERSION = currentVersion()
 const str = (maxLength = 40000) => ({ type: 'string', maxLength })
 const id = { type: 'string', minLength: 1, maxLength: 200 }
 const nullable = schema => ({ anyOf: [schema, { type: 'null' }] })
