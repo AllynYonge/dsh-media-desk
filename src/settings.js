@@ -87,6 +87,11 @@ export class Settings {
         url = url.replace(/\/images\/generations$/, '')
       }
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw Object.assign(new Error(tr('接口地址要以 http:// 或 https:// 开头')), { status: 400 })
+      if (url) {
+        let endpoint
+        try { endpoint = new URL(url) } catch {}
+        if (!endpoint || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw Object.assign(new Error(tr('请输入不含密钥和查询参数的接口地址')), { status: 400 })
+      }
       next.image.baseUrl = url
     }
     if (typeof image.extra === 'string') {
@@ -101,6 +106,11 @@ export class Settings {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Object.assign(new Error(tr('附加参数要是一个 JSON 对象')), { status: 400 })
       }
       next.image.extra = extra
+    }
+    // 更换服务后避免把上一家的密钥交给新的域名。
+    if (current.image.baseUrl !== next.image.baseUrl && current.image.apiKey) {
+      const origin = value => { try { return new URL(value).origin } catch { return null } }
+      if (!origin(next.image.baseUrl) || origin(next.image.baseUrl) !== origin(current.image.baseUrl)) next.image.apiKey = ''
     }
     if (typeof image.apiKey === 'string' && image.apiKey.trim()) next.image.apiKey = image.apiKey.trim()
     if (image.clearKey === true) next.image.apiKey = ''

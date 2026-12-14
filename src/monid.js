@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process'
 import { access, constants, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { assertPublicUrl } from './harvest.js'
 import { newId } from './ops.js'
 import { platformName, tr } from './i18n.js'
@@ -295,7 +295,8 @@ export async function resolveMonidEntry(bin) {
       }
     }
     const next = text.match(/["']([^"'\r\n]*monid\.cmd)["']/i)
-    file = next && next[1] !== file ? next[1] : null
+    // npm 和包管理器的转发脚本可能用 %~dp0 或 %dp0% 引用自身目录。
+    file = next ? resolve(dir, next[1].replace(/^(?:%~dp0|%dp0%)[\\/]*/i, '').replace(/\\/g, '/')) : null
   }
   return null
 }
@@ -305,19 +306,23 @@ function createLocator(exec) {
   let cached = null
   const win = process.platform === 'win32'
   const shell = win ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/zsh'
-  const names = win ? ['monid.cmd', 'monid.exe', 'monid.bat', 'monid'] : ['monid']
+  const names = win ? ['monid.exe', 'monid.cmd', 'monid.bat'] : ['monid']
   const ask = command => new Promise((resolve) => {
     exec(shell, win ? ['/d', '/s', '/c', command] : ['-lc', command], { timeout: 8000 }, (err, stdout) => resolve(err ? '' : String(stdout).trim().split(/\r?\n/).pop() ?? ''))
   })
   return async () => {
     if (cached) return cached
     const home = homedir()
-    const dirs = [...(process.env.PATH ?? '').split(delimiter), '/opt/homebrew/bin', '/usr/local/bin', join(home, '.npm-global', 'bin'), join(home, '.local', 'bin'), join(home, '.volta', 'bin'), join(home, '.bun', 'bin')]
+    const extra = win
+      ? [join(process.env.APPDATA || join(home, 'AppData', 'Roaming'), 'npm'), process.env.PNPM_HOME, join(process.env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'pnpm')]
+      : ['/opt/homebrew/bin', '/usr/local/bin', join(home, '.npm-global', 'bin'), join(home, '.local', 'bin'), join(home, '.volta', 'bin'), join(home, '.bun', 'bin')]
+    const dirs = [...(process.env.PATH ?? '').split(delimiter).map(dir => dir.replace(/^"|"$/g, '')), ...extra]
     let bin = null
     for (const dir of dirs.filter(Boolean)) {
       for (const name of names) {
         try {
           await access(join(dir, name), constants.X_OK)
+          if (win && /\.(cmd|bat)$/i.test(name) && !await resolveMonidEntry(join(dir, name))) continue
           bin = join(dir, name)
           break
         } catch { /* 下一个位置 */ }
@@ -331,7 +336,9 @@ function createLocator(exec) {
     if (!bin) return null
     // 命令行靠 node 运行，子进程要能找到它
     const login = win ? '' : await ask('printf %s "$PATH"')
-    cached = { bin, entry: win ? await resolveMonidEntry(bin) : null, path: [dirname(bin), login, process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(delimiter) }
+    const entry = win && !/\.exe$/i.test(bin) ? await resolveMonidEntry(bin) : null
+    if (win && !entry && !/\.exe$/i.test(bin)) return null
+    cached = { bin, entry, path: [dirname(bin), login, process.env.PATH, ...extra].filter(Boolean).join(delimiter) }
     return cached
   }
 }
@@ -365,7 +372,7 @@ export function createMonidRunner(exec = execFile, locate = createLocator(exec))
     if (found.entry && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
     return new Promise((resolve, reject) => {
       // 不经过 shell，参数原样传给命令
-      exec(file, argv, { timeout: timeoutSeconds * 1000, maxBuffer: MAX_OUTPUT, env }, (err, stdout, stderr) => {
+      exec(file, argv, { timeout: timeoutSeconds * 1000, maxBuffer: MAX_OUTPUT, env, windowsHide: true }, (err, stdout, stderr) => {
         const parsed = parseOutput(stdout)
         if (parsed) return resolve(parsed)
         if (err) return reject(new Error(text(String(stderr ?? '') || err.message, 200) || tr('Monid 命令运行失败')))

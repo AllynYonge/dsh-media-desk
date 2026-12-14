@@ -16,12 +16,14 @@ export function defaultExportDir() {
 export function resolveExportDir(value) {
   const dir = String(value ?? '').trim()
   if (!dir) return defaultExportDir()
-  return dir.startsWith('~/') ? join(homedir(), dir.slice(2)) : dir
+  return /^~[\\/]/.test(dir) ? join(homedir(), dir.slice(2)) : dir
 }
 
 function folderName(title) {
   const clean = String(title ?? '').replace(/[\\/:*?"<>|\n\r\t]/g, ' ').replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 60)
-  return clean || tr('未命名')
+  // Windows 不允许以设备名命名文件夹，截断后也不能以点或空格结尾。
+  const value = clean.replace(/[.\s]+$/g, '') || tr('未命名')
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value) ? `_${value}` : value
 }
 
 /** 第一次保存时找一个还没人用的文件夹，标题相同的两篇不会写到一起。 */

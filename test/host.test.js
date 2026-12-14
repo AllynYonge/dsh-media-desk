@@ -267,7 +267,7 @@ test('Settings 权限 600，密钥不外泄，空密钥不覆盖', async () => {
   try {
     const settings = new Settings(dir)
     await settings.update({ image: { baseUrl: 'https://x.example/v1/images/generations/', model: 'm', apiKey: 'sk-abcdefgh1234' }, imageCount: 99 })
-    assert.equal((await stat(join(dir, 'settings.json'))).mode & 0o777, 0o600)
+    if (process.platform !== 'win32') assert.equal((await stat(join(dir, 'settings.json'))).mode & 0o777, 0o600)
     const open = publicSettings(await settings.read())
     assert.equal(open.image.baseUrl, 'https://x.example/v1')
     assert.equal(open.image.keyHint, '1234')
@@ -619,7 +619,7 @@ test('saveProduction 写出文章、脚本和素材，标题里的路径字符�
 })
 
 test('resolveExportDir 展开 ~，空值用默认位置', () => {
-  assert.match(resolveExportDir(''), /Documents\/自媒体工作台$/)
+  assert.match(resolveExportDir(''), /Documents[\\/]自媒体工作台$/)
   assert.ok(!resolveExportDir('~/x').startsWith('~'))
   assert.equal(resolveExportDir('/tmp/x'), '/tmp/x')
 })
@@ -1446,4 +1446,69 @@ test('慢速生图：超时不重复提交', async () => {
     }), /超时/)
     assert.equal(count, 1)
   }
+})
+
+test('自带图片：跨成稿保留、不触发生图、可导出、替换和移除', async () => {
+  const { setOriginal } = await import('../src/produce.js')
+  const { saveProduction } = await import('../src/export.js')
+  const { dir, store, producer, settings } = await producerFixture({
+    callText: async ({ system }) => ({ text: isPlan(system) ? PLAN : '# 稿件\n正文', model: 'model' }),
+    generate: async () => { throw new Error('不应重画用户图片') },
+  })
+  let calls = 0
+  producer.generate = async () => { calls++; return { buffer: PNG, ext: '.png' } }
+  const get = s => s.items.find(row => row.id === 'seed_2')
+  const original = 'media-desk/files/u_first.png'
+  try {
+    await writeFile(join(store.filesDir, 'u_first.png'), PNG)
+    await store.mutate('选择图片', s => {
+      for (const target of ['cover', 'image:0', 'image:2', 'shot:1']) setOriginal(get(s), target, original)
+    })
+    await producer.start('seed_2')
+    await waitDone(producer, 'seed_2')
+    assert.equal(calls, 2) // 只画第 2 张配图与第 1 镜
+    const item = get(await store.read())
+    assert.equal(item.production.images[2].src, original)
+    assert.equal(item.production.shots[1].src, original)
+    assert.equal(item.production.cover.original, true)
+    assert.deepEqual(applyRevision(item.production, { cover: {prompt:'new'}, images:[{ no: 1, prompt:'new'}], shots:[{ no: 2, prompt:'new'}] }).targets, [])
+    await assert.rejects(producer.regenerate(item.id, 'cover'), /自带图片/)
+    await settings.update({ imageCount: 0, shotCount: 0 })
+    await producer.start(item.id, { withImages: false })
+    await waitDone(producer, item.id)
+    const fresh = get(await new Store(dir).read())
+    assert.equal(fresh.production.images[2].src, original)
+    assert.equal(fresh.production.shots[1].src, original)
+    assert.equal(calls, 2)
+    const saved = await saveProduction(fresh.production, { filesDir: store.filesDir, exportDir: join(dir, 'out') })
+    for (const name of ['封面原图.png','配图1.png','配图3.png','分镜02.png']) assert.deepEqual(await readFile(join(saved.path, name)), PNG)
+    setOriginal(fresh, 'cover', 'media-desk/files/u_other.jpg')
+    assert.equal(fresh.production.cover.src, 'media-desk/files/u_other.jpg')
+    setOriginal(fresh, 'cover', null)
+    assert.equal(fresh.production.cover.src, undefined)
+    assert.equal(fresh.originals.cover, undefined)
+    assert.throws(() => setOriginal(fresh, 'image:4', original), /位置/)
+    assert.throws(() => setOriginal(fresh, 'cover', '../other.png'), /文件类型/)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('Windows：含空格和中文的相对 .cmd 转发、保留文件名与主目录路径', async () => {
+  const { resolveMonidEntry } = await import('../src/monid.js')
+  const { saveProduction, resolveExportDir } = await import('../src/export.js')
+  const dir = await mkdtemp(join(tmpdir(), 'media desk '))
+  try {
+    const bin = join(dir, '中文 包')
+    const pkg = join(bin, 'node_modules', '@monid-ai', 'cli', 'dist')
+    await mkdir(pkg, { recursive: true })
+    await writeFile(join(pkg, 'index.js'), '')
+    await writeFile(join(bin,'monid.cmd'), '')
+    const shim = join(dir,'monid.cmd')
+    for (const prefix of ['%~dp0','%dp0%']) {
+      await writeFile(shim, 'call "' + prefix + '中文 包\\monid.cmd" %*')
+      assert.equal(await resolveMonidEntry(shim), join(pkg,'index.js'))
+    }
+    assert.equal(resolveExportDir('~\\写作'), resolveExportDir('~/写作'))
+    const out = await saveProduction({ title: 'CON', article: 'text' }, {filesDir: dir, exportDir: dir})
+    assert.equal(out.path, join(dir, '_CON'))
+  } finally { await rm(dir, { recursive: true, force: true }) }
 })

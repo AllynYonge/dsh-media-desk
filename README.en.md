@@ -150,10 +150,12 @@ It works with TikTok, Instagram, YouTube and X as well as Chinese platforms (Red
 <a id="get-started"></a>
 ## Get started
 
-**2.8.0-rc.1 is a release candidate.** Tested on Harness 0.3.0-rc.2 for macOS and web. The supported range starts at 0.2.1-rc.5 and ends before 0.4. The installation steps below track the published package. The older 2.7.2 package may report “Unauthorized” from 0.2.2-rc.2 onward.
+**2.8.0** was tested with Harness 0.3.0-rc.2 on macOS and web. For “Unauthorized” after a Harness upgrade, update Media Desk to 2.8.0 and restart Harness.
 
 - Select **DeepSeek V4.1 Flash · 1214** through DeepSeek Account or the official API provider. The [December 14 update](https://api-docs.deepseek.com/updates/) uses the existing `deepseek-flash` ID. Existing selections stay in place.
-- Open an idea, add one sub-idea per line and select the target platform. **New platform version** copies the source material into another idea with its own draft, schedule and export path. Publishing is manual.
+- Add one sub-idea per line. Pick multiple platforms at once and optionally generate a draft for each. Each draft uses model credits and has its own schedule and export. Publishing is manual.
+- Upload or replace covers, illustrations and storyboard images. Recomposition and new platform versions retain your uploads and skip image generation in those slots.
+- In Image API settings choose the custom provider. Enter the base URL ending in `/v1` or the full generation URL, API key and model name. Compatible providers can return an image directly or a `task_id` for polling at `GET /tasks/{id}`.
 - To read a public page in chat, start the message with `read link:` followed by its URL. Up to three pages are sent as reference text to the selected model. Avoid private links.
 - For slow HTTP image services, try a timeout of 900 seconds and one image at a time under advanced settings. A timeout does not trigger a second generation request.
 
@@ -171,19 +173,19 @@ If github.com is hard to reach from your network, use this CDN mirror instead �
 https://cdn.jsdelivr.net/gh/woniuniuniu/dsh-media-desk@main/index.json
 ```
 
-**Media Desk** shows up in the list; install it from there. It installs the same `dsh-media-desk` npm package, the index just saves typing the package name.
+Select **Media Desk 2.8.0** in the list. This release is distributed via GitHub. Using only the npm package name may install an older version.
 
-Without the index, go to Plugins → Add plugin, enter `dsh-media-desk`, and install. You can also install from the command line. Quit the desktop app completely (⌘Q) first and reopen it afterwards. For the web version, restart `dsh web`. If the `dsh` command isn't available in your terminal, choose "Manage dsh command" from the desktop app's menu.
+Alternatively, [download 2.8.0](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.8.0/dsh-media-desk-2.8.0.tgz). Quit Harness and run one command in the download directory. Dependency installation requires internet access.
 
 ```bash
-dsh plugin --profile desktop add dsh-media-desk
+dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
 ```bash
-dsh plugin --profile web add dsh-media-desk
+dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
-**2. Update.** When a new version comes out, the Plugins page shows an update — click it; a command-line install runs the same command again. Media Desk also checks npm itself (at most once an hour, reading only the version number): when a newer version exists the top bar shows `↑ vX.Y.Z`, Settings shows the version you are on, and the badge opens the npm page with the upgrade command. To install offline, download `dsh-media-desk-*.tgz` from [Releases](https://github.com/woniuniuniu/dsh-media-desk/releases/latest) and use `"file:$PWD/dsh-media-desk-VERSION.tgz"` in place of the package name.
+**2. Update.** Refresh the index and update in Plugins or install the new archive. Restart and check the version in Settings. The update check reads the project index and falls back to npm.
 
 **3. Open.** **Media Desk** appears in the sidebar. On first launch it's filled with sample data so you can explore every page. Click **Clear sample data** in the top right when you're ready to start with your own.
 

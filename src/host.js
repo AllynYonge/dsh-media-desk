@@ -2,19 +2,19 @@
 import { createReadStream } from 'node:fs'
 import { pipeline } from 'node:stream'
 import { execFile } from 'node:child_process'
-import { stat, writeFile } from 'node:fs/promises'
+import { stat, writeFile, unlink } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assistantModelOverride, callModel, chatPrompts, defaultSelection, extractJson, modelLabel, modelInfo, modelStatus, setAssistantModel } from './ai.js'
 import { defaultExportDir, resolveExportDir, saveProduction } from './export.js'
 import { harvest, harvestText } from './harvest.js'
-import { generateImage } from './images.js'
+import { generateImage, imageBuffer } from './images.js'
 import { generateToolImage, imageTool } from './image-tool.js'
 import { localIntent } from './intents.js'
 import { computeInsights, exportSkill, proposeRules } from './learn.js'
 import { createMonidRunner, fetchAccount, importPosts, monidStatus, postsToMaterial, resolveAccount, saveCovers } from './monid.js'
 import { applyOps, newId } from './ops.js'
-import { applyRevision, Producer } from './produce.js'
+import { applyRevision, Producer, setOriginal } from './produce.js'
 import { publicSettings, Settings, imageReady } from './settings.js'
 import { normalizeStyle, referenceExcerpt, stylePrompts } from './style.js'
 import { dshHome, Store } from './store.js'
@@ -387,6 +387,33 @@ async function route(ctx, store, desk, req, res) {
   if (site && site !== 'same-origin' && site !== 'none') return json(res, 403, { error: tr('拒绝跨站请求') })
 
   if (path === 'upload') return handleUpload(req, store, res)
+  if (path === 'produce/image') {
+    const id = url.searchParams.get('id')
+    const target = url.searchParams.get('target') ?? ''
+    const remove = url.searchParams.get('remove') === '1'
+    let file, src
+    if (!remove) {
+      const buffer = await readBuffer(req, 40_000_000)
+      let ext
+      try { ext = imageBuffer(buffer).ext } catch (error) { throw Object.assign(error, { status: 415 }) }
+      const name = `${newId('u')}${ext}`
+      await store.read()
+      file = join(store.filesDir, name)
+      await writeFile(file, buffer, { flag: 'wx' })
+      src = `media-desk/files/${name}`
+    }
+    try {
+      await store.mutate(tr('自带图片'), draft => {
+        if (desk.producer.isRunning(id) || desk.producer.anyAssetActive(id)) throw Object.assign(new Error(tr('请先等待当前图片任务结束')), { status: 409 })
+        setOriginal(draft.items.find(row => row.id === id), target, src)
+        return draft
+      })
+    } catch (error) {
+      if (file) await unlink(file).catch(() => {})
+      throw error
+    }
+    return json(res, 200, { state: await store.read(), canUndo: store.undo.length > 0 })
+  }
   const body = await readJson(req)
   switch (path) {
     case 'ops': {

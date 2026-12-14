@@ -99,6 +99,7 @@ export async function runProduce(id, { withImages } = {}) {
   try {
     const data = await request('produce', { id, ...(typeof withImages === 'boolean' ? { withImages } : {}) })
     setDesk({ state: data.state })
+    return data.started
   } catch (err) {
     report(err)
   }
@@ -126,15 +127,17 @@ function mergeProduction(id, production, status) {
 }
 
 /** 轮询进度，返回停止函数。 */
-export function watchProduction(id) {
+export function watchProduction(id, background = false) {
+  const deadline = Date.now() + 15 * 60_000
   let stopped = false
   const tick = async () => {
-    while (!stopped) {
+    while (!stopped && (!background || Date.now() < deadline)) {
       try {
         const data = await request(`production?id=${encodeURIComponent(id)}`)
         if (stopped) return
         setDesk(s => ({ live: { ...s.live, [id]: data.live } }))
         if (data.production) mergeProduction(id, data.production, data.status)
+        if (background && !data.live?.running) return
       } catch {
         // 连接抖动时下一轮再试
       }
@@ -224,7 +227,7 @@ export async function saveProduced(id) {
   try {
     const production = snapshot.state.items.find(row => row.id === id)?.production
     // 视频封面在浏览器里合成，一起存进文件夹
-    const videoCover = await coverDataUrl({ src: production.cover?.src, text: production.coverText || production.title }).catch(() => undefined)
+    const videoCover = production.cover?.original ? undefined : await coverDataUrl({ src: production.cover?.src, text: production.coverText || production.title }).catch(() => undefined)
     const data = await request('produce/save', { id, videoCover })
     setDesk({ state: data.state })
     toast(data.backups?.length ? t('已保存到 {path}。你在文件夹里改过的稿子另存成了 {names}', { path: data.path, names: data.backups.join(lang() === 'en' ? ', ' : '、') }) : t('已保存到 {path}', { path: data.path }))

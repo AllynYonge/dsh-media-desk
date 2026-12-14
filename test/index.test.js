@@ -16,14 +16,18 @@ const doc = (overrides = {}) => ({
   ...overrides,
 })
 
-test('index.json：官方校验器接受，安装地址指向 npm 上的 dsh-media-desk', () => {
+test('index.json：官方校验器接受，安装地址指向官方包或本仓库的固定提交', () => {
   const index = JSON.parse(readFileSync(new URL('../index.json', import.meta.url), 'utf8'))
   const parsed = parseMarketIndex(index, INDEX_URL)
   assert.equal(parsed.plugins.length, 1)
   const [plugin] = parsed.plugins
   assert.equal(plugin.name, 'dsh-media-desk')
   const [version] = plugin.versions
-  // 版本号每次发版都会变，这里只认格式
+  if (version.source.type === 'git') {
+    assert.match(version.source.commit, /^[0-9a-f]{40}$/)
+    assert.equal(marketInstallTarget(plugin.name, version).spec, 'git+https://github.com/woniuniuniu/dsh-media-desk.git#' + version.source.commit)
+    return
+  }
   assert.match(marketInstallTarget(plugin.name, version).spec, /^dsh-media-desk@\d+\.\d+\.\d+$/)
 })
 

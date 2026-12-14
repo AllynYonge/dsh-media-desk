@@ -16,7 +16,7 @@ const PRESETS = [
   { id: 'bailian', label: '阿里云百炼', protocol: 'bailian', baseUrl: 'https://dashscope.aliyuncs.com', model: 'qwen-image-2.0-pro', size: '2688x1536', quality: '', extra: '' },
   { id: 'bailian-token', label: '百炼 Token Plan', protocol: 'bailian', baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com', model: 'qwen-image-3.0-pro', size: '1024x1024', quality: '', extra: '' },
   { id: 'wan', label: '百炼万相（异步）', protocol: 'wan', baseUrl: 'https://dashscope.aliyuncs.com', model: 'wan2.5-t2i-preview', size: '1280x1280', quality: '', extra: '' },
-  { id: 'custom', label: '其他自定义', baseUrl: '', model: '', size: '1024x1024', quality: '', extra: '' },
+  { id: 'custom', label: '其他自定义', protocol: 'openai', baseUrl: '', model: '', size: '', quality: '', extra: '' },
 ]
 
 // 中文和 English 各用自己的语言写，切错了也认得出来
@@ -86,13 +86,14 @@ export function SettingsDialog() {
           <span>{t('生图模型')}</span>
           <div className="md-presets">
             {PRESETS.map(preset => (
-              <button type="button" key={preset.id} className={activePreset === preset.id ? 'is-on' : ''} onClick={() => setForm(f => ({ ...f, protocol: preset.protocol ?? f.protocol, baseUrl: preset.baseUrl, model: preset.model, size: preset.size, quality: preset.quality, extra: preset.extra }))}>{t(preset.label)}</button>
+              <button type="button" key={preset.id} className={activePreset === preset.id ? 'is-on' : ''} onClick={() => setForm(f => ({ ...f, protocol: preset.protocol ?? f.protocol, apiKey: preset.baseUrl === f.baseUrl ? f.apiKey : '', baseUrl: preset.baseUrl, model: preset.model, size: preset.size, quality: preset.quality, extra: preset.extra }))}>{t(preset.label)}</button>
             ))}
           </div>
           <small>{t('支持 OpenAI 兼容图片接口（/images/generations）、Gemini 原生接口和阿里云百炼。')}</small>
         </div>
         <label className="md-field">
           <span>{t('接口地址')}</span>
+          {form.protocol === 'openai' ? <small>{t('自定义服务填到 /v1 或粘贴完整生图地址，支持直接出图和返回任务编号。')}</small> : null}
           <input type="url" value={form.baseUrl} onChange={e => set('baseUrl', e.target.value)} placeholder="https://…/v1" />
         </label>
         <label className="md-field">
@@ -102,6 +103,7 @@ export function SettingsDialog() {
         <label className="md-field">
           <span>{t('密钥')}{settings.image.hasKey ? t('（已保存，末四位 {hint}）', { hint: settings.image.keyHint }) : ''}</span>
           <input type="password" autoComplete="off" value={form.apiKey} onChange={e => set('apiKey', e.target.value)} placeholder={settings.image.hasKey ? t('留空表示不修改') : 'sk-…'} />
+          {settings.image.hasKey && form.baseUrl !== settings.image.baseUrl ? <small>{t('更换服务域名后请重新填写密钥。')}</small> : null}
           <small>{t('只保存在这台电脑上，不会写进内容数据，也不会被打包或发给模型。')}</small>
         </label>
         </> : null}

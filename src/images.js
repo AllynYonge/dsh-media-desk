@@ -115,7 +115,7 @@ async function downloadImage(entry, image, fetchImpl, signal) {
       last = permanent(err)
       continue
     }
-    const download = await fetchImpl(url, { signal, ...(trusted && image.apiKey ? { headers: { authorization: `Bearer ${image.apiKey}` } } : {}) })
+    const download = await fetchImpl(url, { signal, redirect: 'error', ...(trusted && image.apiKey ? { headers: { authorization: `Bearer ${image.apiKey}` } } : {}) })
     if (!download.ok) {
       last = new Error(tr('下载图片失败（{status}）', { status: download.status }))
       last.retryable = download.status >= 500
@@ -189,7 +189,47 @@ async function requestGemini(image, prompt, fetchImpl, signal) {
   return { buffer: Buffer.from(inline.inlineData.data, 'base64'), revisedPrompt: undefined }
 }
 
-async function requestOpenAI(image, prompt, fetchImpl, signal) {
+// 兼容先返回任务编号的图片网关。查询只使用原接口的同源地址，
+// 一旦拿到编号，后续失败只重试查询，不能再次提交计费任务。
+async function waitForImage(id, image, fetchImpl, signal, interval = 3000) {
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,200}$/.test(id)) throw new Error(tr('生图任务编号无效'))
+  const url = `${image.baseUrl}/tasks/${id}`
+  let transient = 0
+  while (true) {
+    await sleep(interval, signal)
+    signal.throwIfAborted()
+    let response
+    try {
+      response = await fetchImpl(url, {
+        method: 'GET', headers: { authorization: `Bearer ${image.apiKey}` },
+        redirect: 'error', signal,
+      })
+    } catch (error) {
+      if (signal.aborted || ++transient >= 4) throw error
+      continue
+    }
+    const result = await response.json().catch(() => null)
+    if ((response.status === 429 || response.status >= 500) && ++transient < 4) continue
+    const data = result?.data ?? result
+    const detail = redact(data?.error?.message ?? result?.error?.message ?? result?.message ?? '', image.apiKey)
+    if (!response.ok) throw new Error(explain(response.status, detail))
+    const status = String(data?.status ?? '').toLowerCase()
+    if (['queued', 'submitted', 'processing', 'pending', 'running', 'in_progress'].includes(status)) {
+      transient = 0
+      continue
+    }
+    if (!['completed', 'succeeded', 'success'].includes(status)) {
+      throw new Error(tr('生图任务失败：{reason}', { reason: detail || redact(status, image.apiKey) || tr('未知原因') }))
+    }
+    const entry = data.result?.images?.[0] ?? data.result?.data?.[0] ?? data.result
+    if (entry?.b64_json) return { buffer: Buffer.from(entry.b64_json, 'base64') }
+    const href = typeof entry === 'string' ? entry : Array.isArray(entry?.url) ? entry.url[0] : entry?.url
+    if (!href) throw new Error(tr('生图服务没有返回图片'))
+    return downloadImage({ url: href }, image, fetchImpl, signal)
+  }
+}
+
+async function requestOpenAI(image, prompt, fetchImpl, signal, pollIntervalMs) {
   const extra = image.extra ? JSON.parse(image.extra) : {}
   const body = { model: image.model, prompt, n: 1, ...(image.size ? { size: image.size } : {}), ...(image.quality ? { quality: image.quality } : {}), ...extra }
   const res = await fetchImpl(`${image.baseUrl}/images/generations`, {
@@ -214,6 +254,15 @@ async function requestOpenAI(image, prompt, fetchImpl, signal) {
   const entry = data?.data?.[0] ?? data?.images?.[0]
   if (entry?.b64_json) return { buffer: Buffer.from(entry.b64_json, 'base64'), revisedPrompt: entry.revised_prompt }
   if (entry?.url) return downloadImage(entry, image, fetchImpl, signal)
+  const task = entry?.task_id ?? data?.data?.task_id ?? data?.task_id
+  if (task !== undefined) {
+    try {
+      return await waitForImage(task, image, fetchImpl, signal, pollIntervalMs)
+    } catch (err) {
+      if (signal.aborted) throw signal.reason
+      throw permanent(new Error(redact(err.message, image.apiKey)))
+    }
+  }
   const error = new Error(entry?.file_path ? tr('生图服务只返回了它本机的文件路径，没有可下载的地址') : tr('生图服务没有返回图片'))
   error.retryable = !data
   throw error
@@ -411,7 +460,7 @@ async function requestOnce(image, prompt, fetchImpl, signal, options) {
   if (image.protocol === 'openai' && isGeminiEndpoint(image.baseUrl)) return requestGemini(image, prompt, fetchImpl, signal)
   if (image.protocol === 'bailian') return requestBailian(image, prompt, fetchImpl, signal)
   if (image.protocol === 'wan') return requestWan(image, prompt, fetchImpl, signal, options.pollIntervalMs)
-  return requestOpenAI(image, prompt, fetchImpl, signal)
+  return requestOpenAI(image, prompt, fetchImpl, signal, options.pollIntervalMs)
 }
 
 /** new URL 解析失败也是 TypeError，但它不是网络问题。 */
@@ -423,7 +472,7 @@ function isUrlError(err) {
  * 生成一张图。网关抖动时自动重试一次。
  * @param {object} image - 设置里的生图配置。
  * @param {string} prompt - 提示词。
- * @param {{fetchImpl?: typeof fetch, signal?: AbortSignal, pollIntervalMs?: number}} [options] - pollIntervalMs 只用于万相异步轮询。
+ * @param {{fetchImpl?: typeof fetch, signal?: AbortSignal, pollIntervalMs?: number}} [options] - pollIntervalMs 用于异步任务轮询。
  * @returns {Promise<{buffer: Buffer, ext: string}>} 图片内容和扩展名。
  */
 export async function generateImage(image, prompt, { fetchImpl, signal, pollIntervalMs } = {}) {
@@ -449,7 +498,7 @@ export async function generateImage(image, prompt, { fetchImpl, signal, pollInte
     }
   }
   const message = isUrlError(lastError) ? tr('图片地址不对：{reason}', { reason: redact(lastError.message, image.apiKey) }) : lastError.name === 'TypeError' ? tr('连不上生图服务：{reason}', { reason: redact(lastError.cause?.code ?? lastError.message, image.apiKey) }) : redact(lastError.message, image.apiKey)
-  throw new Error(message)
+  throw lastError.permanent ? permanent(new Error(message)) : new Error(message)
 }
 
 const COVER_STYLE = 'Editorial cover image, striking composition with calm negative space in the lower third, refined and cinematic, no text, no letters, no logo.'

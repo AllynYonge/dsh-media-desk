@@ -142,10 +142,14 @@ const handlers = {
     if (!PLATFORMS.includes(op.platform)) throw new Error(tr('数据需要平台'))
     // 只复用灵感素材。成稿、导出路径、排期和复盘数据各自独立。
     const { title, kind, body, subIdeas, tags, url, media, angleId, personaIds } = source
-    return handlers.add_item(state, {
+    const receipt = handlers.add_item(state, {
       title, kind, body, subIdeas, tags, url, media, angleId, personaIds,
       source: source.source, platform: op.platform,
     }, now)
+    const copy = state.items[0]
+    copy.variantOf = source.variantOf || source.id
+    if (source.originals) copy.originals = { ...source.originals }
+    return receipt
   },
   update_item(state, op) {
     const item = findById(state.items, op.id)

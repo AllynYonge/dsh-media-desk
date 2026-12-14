@@ -1,5 +1,13 @@
 // Host 英文词典：key 是中文原文，{name} 是占位符。
 export const EN = {
+  自带图片: 'Uploaded images',
+  生图任务编号无效: 'Invalid image task ID',
+  '生图任务失败：{reason}': 'Image task failed: {reason}',
+  '请输入不含密钥和查询参数的接口地址': 'Enter an endpoint without credentials or query parameters',
+  '请先等待当前图片任务结束': 'Wait for the current image job to finish',
+  '请选择有效的图片位置': 'Select a valid image slot',
+  '请先移除自带图片再重画': 'Remove your uploaded image before regenerating',
+  '请选择至少一个新平台': 'Choose at least one new platform',
   // 请求与文件
   未授权: 'Not authorized',
   内容太大: 'The content is too large',

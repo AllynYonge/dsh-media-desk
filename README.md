@@ -166,10 +166,12 @@
 
 ## 三步上手
 
-**本分支是 2.8.0-rc.1 候选版。** 已在 DeepSeek Harness 0.3.0-rc.2 的 Mac 桌面版和网页版验证，兼容范围从 0.2.1-rc.5 到 0.3.x。下方常规安装方法指向已发布的版本。旧版 2.7.2 在 0.2.2-rc.2 及以后的宿主上可能提示「未授权」。
+**2.8.0** 已在 DeepSeek Harness 0.3.0-rc.2 的 Mac 桌面版和网页版验证。若升级后提示「未授权」，请确认插件已更新到 2.8.0，并完全退出再重启宿主。
 
 - 在顶栏的「助手模型」里，通过 DeepSeek 账号或官方 API 选择 **DeepSeek V4.1 Flash · 1214**。按 [12 月 14 日更新说明](https://api-docs.deepseek.com/zh-cn/updates/)，已经选了 `deepseek-flash` 就能用新版，原来的模型选择会保留。
-- 点开一条灵感，在「子灵感」里每行记一个想法，选好「目标平台」。从「新建平台版本」选择另一平台，就能复用素材，分别成稿、排期和保存。发布仍需手动操作。
+- 打开灵感，在「子灵感」中每行记一个想法。「新建平台版本」可一次勾选多个平台，各自成稿、排期和导出。勾选「同时生成文字稿」会逐篇使用模型额度。发布仍需手动操作。
+- 在「自带图片」中上传或替换封面、配图和分镜。重新成稿和新建平台版本会保留这些图片，跳过对应位置的生图请求。移除后才会恢复生成。
+- 设置 → 图片 API → 其他自定义，填入兼容服务的地址（到 `/v1` 或完整生图地址）、API Key 和模型名。支持直接返回图片及返回 `task_id` 后通过 `GET /tasks/{id}` 查询图片的服务。首次使用建议先试画一张，会消耗服务额度。
 - 在助手里输入 `读链接：` 加公开网址，可读取最多三个页面，正文会作为参考交给当前模型。请勿粘贴私人链接。
 - 慢速本地生图可在图片 API 的高级设置里先试单张 900 秒、每篇同时画 1 张。超时后由你决定是否重试。
 
@@ -187,23 +189,23 @@ GitHub 直连不通时，换成这个 CDN 镜像，代价是它最多可能比�
 https://cdn.jsdelivr.net/gh/woniuniuniu/dsh-media-desk@main/index.json
 ```
 
-列表里会出现「自媒体工作台」，点安装即可。它装的就是同一个 npm 包 `dsh-media-desk`，索引只是省掉手输包名这一步。
+在列表找到「自媒体工作台」，确认是 **2.8.0** 后安装或更新。此版本由 GitHub 分发，直接输入 npm 包名可能装到旧版。
 
-不想加索引，也可以在「插件」→「添加插件」里输入包名 `dsh-media-desk` 点安装，或者用命令行。桌面版要先完全退出（⌘Q）再装，装好重新打开；网页版装好后重启 `dsh web`。终端里没有 `dsh` 的话，先在桌面版菜单里选「管理 dsh 命令」。
+也可以[下载 2.8.0 安装包](https://github.com/woniuniuniu/dsh-media-desk/releases/download/v2.8.0/dsh-media-desk-2.8.0.tgz)，在下载目录打开终端。桌面版先完全退出应用，按所用版本任选一条执行，装好再重启。需要联网安装依赖。
 
 ```bash
-dsh plugin --profile desktop add dsh-media-desk
+dsh plugin --profile desktop add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
 ```bash
-dsh plugin --profile web add dsh-media-desk
+dsh plugin --profile web add "file:$PWD/dsh-media-desk-2.8.0.tgz"
 ```
 
-**2. 更新。** 有新版本时，插件页会显示可更新，点一下就行；用命令行装的重跑一次上面的命令。工作台自己也会查 npm 上的最新版本（每小时最多一次，只读版本号）：有新版本时顶栏出现 `↑ v新版本号` 的小提示，设置底部能看到当前版本，点提示去 npm 页面看升级命令。想离线安装的话，也可以到 [Releases](https://github.com/woniuniuniu/dsh-media-desk/releases/latest) 下载 `dsh-media-desk-*.tgz`，把包名换成 `"file:$PWD/dsh-media-desk-版本号.tgz"`。
+**2. 更新。** 在插件页刷新索引并点更新，或使用新版安装包。重启后在工作台设置底部核对版本号。工作台会读取项目索引中的版本号，读取失败时查询 npm。
 
 **3. 打开。** 侧栏会出现「自媒体工作台」。第一次看到的都是示例数据，方便你先看看每个页面长什么样；点右上角「示例数据 · 清空」，换成自己的。
 
-卸载时把 `add` 换成 `remove dsh-media-desk`。你的内容一直在 `~/.dsh/media-desk/`，不会跟着删。
+卸载时把 `add` 和它后面的安装地址一起换成 `remove dsh-media-desk`。你的内容一直在 `~/.dsh/media-desk/`，不会跟着删。
 
 <br>
 

@@ -53,6 +53,36 @@ function assetAt(production, target) {
   return (parsed.kind === 'image' ? production.images : production.shots)?.[parsed.index] ?? null
 }
 
+// 用户上传的原图独立于模型输出，只能通过上传接口更换或移除。
+function syncOriginal(production, target, src) {
+  const parsed = parseTarget(target)
+  if (parsed.kind === 'image' && src) {
+    while (production.images.length <= parsed.index) production.images.push({ status: 'skipped', caption: '', prompt: '' })
+  }
+  if (parsed.kind === 'cover' && !production.cover && src) production.cover = { prompt: production.title }
+  const asset = assetAt(production, target)
+  if (!asset) return
+  if (src) Object.assign(asset, { src, original: true, status: 'done', error: null })
+  else if (asset.original) {
+    delete asset.original
+    delete asset.src
+    asset.status = 'skipped'
+  }
+}
+
+export function setOriginal(item, target, src) {
+  if (!item) throw Object.assign(new Error(tr('找不到这条灵感')), { status: 404 })
+  if (!/^(cover|image:[0-3]|shot:(?:[0-9]|1[01]))$/.test(target)) throw Object.assign(new Error(tr('请选择有效的图片位置')), { status: 400 })
+  if (src && !/^media-desk\/files\/u_[\w-]+\.(png|jpg|webp|gif)$/.test(src)) throw Object.assign(new Error(tr('不支持的文件类型')), { status: 415 })
+  if (item.production?.status === 'running' || assetAt(item.production ?? {}, target)?.status === 'running') {
+    throw Object.assign(new Error(tr('请先等待当前图片任务结束')), { status: 409 })
+  }
+  item.originals ??= {}
+  if (src) item.originals[target] = src
+  else delete item.originals[target]
+  if (item.production) syncOriginal(item.production, target, src)
+}
+
 function fullPrompt(production, target, asset) {
   const { kind } = parseTarget(target)
   if (kind === 'cover') return coverPrompt(asset.prompt)
@@ -104,7 +134,7 @@ export function applyRevision(production, revise, { canDraw = true } = {}) {
     }
   }
   const coverPrompt = text(revise?.cover?.prompt, 1200)
-  if (coverPrompt && production.cover) {
+  if (coverPrompt && production.cover && !production.cover.original) {
     production.cover.prompt = coverPrompt
     targets.push('cover')
     receipts.push(redraw(tr('封面')))
@@ -115,11 +145,11 @@ export function applyRevision(production, revise, { canDraw = true } = {}) {
     const caption = text(row.caption, 40)
     if (caption) image.caption = caption
     const prompt = text(row.prompt, 1200)
-    if (prompt) {
+    if (prompt && !image.original) {
       image.prompt = prompt
       targets.push(`image:${Number(row.no) - 1}`)
     }
-    receipts.push(prompt ? redraw(tr('配图 {no}', { no: row.no })) : tr('改了配图 {no} 的图注', { no: row.no }))
+    receipts.push(prompt && !image.original ? redraw(tr('配图 {no}', { no: row.no })) : tr('改了配图 {no} 的图注', { no: row.no }))
   }
   for (const row of Array.isArray(revise?.shots) ? revise.shots.slice(0, 24) : []) {
     const shot = production.shots?.[Number(row?.no) - 1]
@@ -130,11 +160,11 @@ export function applyRevision(production, revise, { canDraw = true } = {}) {
     }
     if (Number.isFinite(row.seconds)) shot.seconds = Math.max(1, Math.min(60, Math.round(row.seconds)))
     const prompt = text(row.prompt, 1200)
-    if (prompt) {
+    if (prompt && !shot.original) {
       shot.prompt = prompt
       targets.push(`shot:${Number(row.no) - 1}`)
     }
-    receipts.push(prompt ? redraw(tr('第 {no} 镜', { no: row.no })) : tr('改了第 {no} 镜的文案', { no: row.no }))
+    receipts.push(prompt && !shot.original ? redraw(tr('第 {no} 镜', { no: row.no })) : tr('改了第 {no} 镜的文案', { no: row.no }))
   }
   return { receipts, errors, targets }
 }
@@ -243,9 +273,17 @@ export class Producer {
     const { signal } = job.controller
     const stamp = job.stamp
     try {
-      const settings = await this.settings.read()
+      const settings = { ...await this.settings.read() }
       const state = await this.store.read()
       const item = state.items.find(row => row.id === id)
+      // 即使之后调低了配图/分镜数量，原图所在的位置也要保留。
+      const originals = item.originals ?? {}
+      const slots = Object.keys(originals)
+      for (const target of slots) {
+        const slot = parseTarget(target)
+        if (slot?.kind === 'image') settings.imageCount = Math.max(settings.imageCount, slot.index + 1)
+        if (slot?.kind === 'shot') settings.shotCount = Math.max(settings.shotCount, slot.index + 1)
+      }
       const snapshot = JSON.parse(JSON.stringify(state))
 
       signal.throwIfAborted()
@@ -280,6 +318,7 @@ export class Producer {
         production.cover = { prompt: plan.cover, status: initial }
         production.images = plan.images.map(row => ({ ...row, status: initial }))
         production.shots = plan.shots.map(row => ({ ...row, status: initial }))
+        for (const target of slots) syncOriginal(production, target, originals[target])
         if (!configured && draw) production.needsProvider = true
       }, stamp)
 
@@ -311,7 +350,7 @@ export class Producer {
 
       const tasks = [writeArticle()]
       if (ready) {
-        const targets = ['cover', ...plan.images.map((_, i) => `image:${i}`), ...plan.shots.map((_, i) => `shot:${i}`)]
+        const targets = ['cover', ...plan.images.map((_, i) => `image:${i}`), ...plan.shots.map((_, i) => `shot:${i}`)].filter(target => !originals[target])
         let next = 0
         const worker = async () => {
           while (next < targets.length && !signal.aborted) {
@@ -369,7 +408,7 @@ export class Producer {
     let prompt = null
     await this.patch(id, (production) => {
       const asset = assetAt(production, target)
-      if (!asset) return
+      if (!asset || asset.original) return
       asset.status = 'running'
       asset.error = null
       prompt = fullPrompt(production, target, asset)
@@ -382,7 +421,7 @@ export class Producer {
       await writeFile(join(this.store.filesDir, name), buffer)
       await this.patch(id, (production) => {
         const asset = assetAt(production, target)
-        if (!asset) return
+        if (!asset || asset.original) return
         asset.status = 'done'
         asset.src = `media-desk/files/${name}`
       }, stamp)
@@ -390,7 +429,7 @@ export class Producer {
       if (signal?.aborted) return
       await this.patch(id, (production) => {
         const asset = assetAt(production, target)
-        if (!asset) return
+        if (!asset || asset.original) return
         asset.status = 'failed'
         asset.error = err.message
       }, stamp)
@@ -408,13 +447,18 @@ export class Producer {
     const state = await this.store.read()
     const production = state.items.find(row => row.id === id)?.production
     if (!production || !assetAt(production, target)) throw Object.assign(new Error(tr('找不到这张图')), { status: 404 })
+    if (assetAt(production, target).original) throw Object.assign(new Error(tr('请先移除自带图片再重画')), { status: 409 })
     // 单张重画也要能被「取消」停掉：用自己的取消开关，和成稿那条线互不影响
     const controller = new AbortController()
     // read() 期间也可能有另一个请求开始画同一张。
     if (this.assets.has(key) || this.jobs.has(id)) return
     this.assets.set(key, controller)
     try {
-      await this.patch(id, (next) => { assetAt(next, target).status = 'running' }, production.startedAt ?? null)
+      await this.patch(id, (next) => {
+        const asset = assetAt(next, target)
+        if (!asset || asset.original) throw Object.assign(new Error(tr('请先移除自带图片再重画')), { status: 409 })
+        asset.status = 'running'
+      }, production.startedAt ?? null)
     } catch (error) {
       this.assets.delete(key)
       throw error

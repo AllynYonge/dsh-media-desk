@@ -849,3 +849,17 @@ button.md-receipt:hover { transform: translateX(2px); }
 .md-crashed { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
 .md-crashed-title { font-family: var(--serif); font-size: 19px; line-height: 28px; color: var(--ink); }
 .md-crashed-actions { display: flex; gap: 8px; margin-top: 10px; }
+
+/* 素材与跨平台版本 */
+.md-material-actions { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.md-root .md-material-actions .md-btn { flex: 1; height: 30px; padding: 0 7px; font-size: 12px; }
+.md-upload-line { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.md-upload-line > span, .md-upload-line img { width: 60px; height: 44px; background: var(--hover); border-radius: var(--r-sm); display: grid; place-items: center; object-fit: contain; color: var(--ink3); }
+.md-upload-line > div { flex: 1; }
+.md-upload-line small { display: block; color: var(--ink2); }
+.md-upload-line input[hidden], .md-form input[type=file][hidden] { display: none; }
+.md-variant-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(112px,1fr)); gap: 6px; }
+.md-variant-grid label, .md-batch-choice { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.md-variant-grid label { padding: 10px 8px; border-radius: var(--r-md); background: var(--hover); cursor: pointer; }
+.md-variant-grid label:has(:disabled) { opacity: .55; }
+.md-variant-grid input, .md-batch-choice input { flex: none; width: 15px; height: 15px; accent-color: var(--ink); }
